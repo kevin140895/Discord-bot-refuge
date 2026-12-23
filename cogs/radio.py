@@ -382,6 +382,8 @@ class RadioCog(commands.Cog):
         # based on a role.
 
     def cog_unload(self) -> None:
+        # La fin de FFmpeg arrive après le déchargement : ne pas relancer.
+        self.stream_url = None
         if self._reconnect_task and not self._reconnect_task.done():
             self._reconnect_task.cancel()
         if self.voice and self.voice.is_connected():
