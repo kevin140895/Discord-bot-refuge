@@ -81,7 +81,7 @@ class RadioCog(commands.Cog):
             logger.debug("Radio suspendue: aucune reconnexion à effectuer")
             return
         self.voice = await ensure_voice(self.bot, self.vc_id, self.voice)
-        if self.voice is None:
+        if self.voice is None or not self.voice.is_connected():
             logger.warning(
                 "Connexion au salon vocal échouée, nouvelle tentative planifiée"
             )
@@ -121,6 +121,9 @@ class RadioCog(commands.Cog):
         if not self.stream_url:
             logger.debug("Reconnexion annulée: radio suspendue")
             return
+        # Libérer le handle avant la tentative : si ``ensure_voice`` échoue,
+        # ``_connect_and_play`` doit pouvoir planifier la tentative suivante.
+        self._reconnect_task = None
         await self._connect_and_play()
 
     async def _render_radio_message(self, message: discord.Message) -> None:
