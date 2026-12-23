@@ -50,9 +50,9 @@ def test_runtime_manifest_keeps_breaking_change_guards():
     assert "PyNaCl>=1.6.2,<1.7" in runtime
     assert "davey>=0.1.0" in runtime
     assert "python-dotenv>=1.0,<2" in runtime
-    assert "Pillow>=10.0,<13" in runtime
+    assert "Pillow>=13.0,<14" in runtime
     assert "imageio-ffmpeg>=0.4,<1" in runtime
-    assert "aiohttp>=3.8,<4" in runtime
+    assert "aiohttp>=3.14.4,<4" in runtime
     assert "tzdata>=2024.1" in runtime
 
 

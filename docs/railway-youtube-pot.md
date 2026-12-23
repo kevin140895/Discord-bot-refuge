@@ -45,7 +45,7 @@ publiés officiellement sur PyPI.
 Au démarrage du bot, vérifier la présence de :
 
 ```text
-[ytdlp] PO Token provider activé client=mweb transport=http
+[ytdlp] PO Token provider activé client=mweb,default transport=http
 ```
 
 Ensuite lancer une recherche YouTube depuis Music 2.0. Vérifier la présence du

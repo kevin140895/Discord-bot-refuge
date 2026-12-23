@@ -9,7 +9,8 @@ Pour les flux YouTube soumis aux Proof-of-Origin tokens, le bot peut aussi être
 relié à un serveur HTTP bgutil séparé via ``YOUTUBE_POT_PROVIDER_URL``. Le
 plugin Python reste dans l'image du bot, tandis que le générateur JavaScript est
 isolé dans un autre service Railway. Lorsque ce provider est configuré, yt-dlp
-utilise par défaut le client ``mweb`` recommandé pour les requêtes GVS.
+utilise le client ``mweb`` recommandé pour les requêtes GVS, puis ses clients
+par défaut en secours.
 
 La configuration est appliquée au ``YoutubeDL`` global afin que tous les appels
 (recherche, validation d'un candidat et résolution du flux) partagent la même
@@ -245,7 +246,8 @@ def augment_ytdlp_options(options: Mapping[str, object] | None) -> dict[str, obj
 
         youtube_raw = extractor_args.get("youtube")
         youtube_args = dict(youtube_raw) if isinstance(youtube_raw, Mapping) else {}
-        youtube_args.setdefault("player_client", ["mweb"])
+        # mweb seul peut ne renvoyer que des images : default sert de secours.
+        youtube_args.setdefault("player_client", ["mweb", "default"])
         extractor_args["youtube"] = youtube_args
 
         provider_key = "youtubepot-bgutilhttp"
@@ -376,7 +378,7 @@ def configure_ytdlp_auth(
         logger.info("[ytdlp] extraction YouTube anonyme (aucun cookie configuré)")
 
     if _ACTIVE_CONFIG.pot_provider_url:
-        logger.info("[ytdlp] PO Token provider activé client=mweb transport=http")
+        logger.info("[ytdlp] PO Token provider activé client=mweb,default transport=http")
     else:
         logger.info("[ytdlp] PO Token provider externe non configuré")
 

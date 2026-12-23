@@ -588,7 +588,6 @@ class Music2Cog(commands.Cog):
         options = {
             "format": "bestaudio/best",
             "quiet": True,
-            "no_warnings": True,
             "noplaylist": True,
             "skip_download": True,
             "socket_timeout": MUSIC2_YTDLP_SOCKET_TIMEOUT_SECONDS,

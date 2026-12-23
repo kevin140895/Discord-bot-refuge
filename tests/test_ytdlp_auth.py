@@ -94,7 +94,7 @@ def test_external_pot_provider_uses_mweb_and_bgutil_http(tmp_path):
 
     assert config.pot_provider_url == provider_url
     assert options["extractor_args"] == {
-        "youtube": {"player_client": ["mweb"]},
+        "youtube": {"player_client": ["mweb", "default"]},
         "youtubepot-bgutilhttp": {"base_url": [provider_url]},
     }
 
