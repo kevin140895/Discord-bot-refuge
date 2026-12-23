@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import datetime, timezone
 
@@ -26,13 +25,9 @@ class RefugeVoiceActivityCog(commands.Cog):
         await refuge_activity_store.initialize()
         self.checkpoint_community_voice.start()
 
-    def cog_unload(self) -> None:
+    async def cog_unload(self) -> None:
         self.checkpoint_community_voice.cancel()
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return
-        loop.create_task(self.tracker.checkpoint())
+        await self.tracker.checkpoint()
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:

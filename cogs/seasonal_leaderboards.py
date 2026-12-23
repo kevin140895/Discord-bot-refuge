@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,7 @@ from utils.seasons import (
 )
 
 
+logger = logging.getLogger(__name__)
 CASINO_STATE_FILE = Path(DATA_DIR) / "pari_xp_state.json"
 
 
@@ -63,12 +65,9 @@ class SeasonalLeaderboardsCog(commands.Cog):
         await season_store.flush()
         self.flush_season_stats.start()
 
-    def cog_unload(self) -> None:
+    async def cog_unload(self) -> None:
         self.flush_season_stats.cancel()
-        try:
-            asyncio.create_task(season_store.flush())
-        except RuntimeError:
-            pass
+        await season_store.flush()
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
@@ -125,8 +124,12 @@ class SeasonalLeaderboardsCog(commands.Cog):
 
     @tasks.loop(seconds=30)
     async def flush_season_stats(self) -> None:
-        await self._sync_casino()
-        await season_store.flush()
+        # Une exception non gérée arrêterait la boucle jusqu'au redémarrage.
+        try:
+            await self._sync_casino()
+            await season_store.flush()
+        except Exception:
+            logger.exception("[season] sauvegarde périodique échouée")
 
     @flush_season_stats.before_loop
     async def before_flush_season_stats(self) -> None:

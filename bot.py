@@ -91,7 +91,12 @@ class RefugeBot(commands.Bot):
         # stay in the repository for reference but must not start background
         # tasks or register commands. Support-only modules are also excluded
         # because they are not discord.py extensions and expose no ``setup``.
-        discovered = list(pkgutil.iter_modules(cogs.__path__))
+        # ``xp`` goes first: other cogs import it, and discord.py would otherwise
+        # execute a second copy whose Double XP state nobody else can see.
+        discovered = sorted(
+            pkgutil.iter_modules(cogs.__path__),
+            key=lambda module: module.name != "xp",
+        )
         loaded_names = set()
         for module in discovered:
             if module.name in COG_SUPPORT_MODULES:
@@ -196,14 +201,31 @@ class RefugeBot(commands.Bot):
 
     async def close(self) -> None:  # type: ignore[override]
         """Ensure background helpers are stopped before shutting down."""
+        # Cogs save their in-memory state while unloading, so they must go
+        # before the stores. One failure must never skip the remaining saves.
+        # Reverse load order: ``xp`` is a dependency of other cogs.
+        for extension in reversed(tuple(self.extensions)):
+            try:
+                await self.unload_extension(extension)
+            except Exception:
+                logger.exception("[shutdown] déchargement échoué: %s", extension)
+
         # Cancel application-owned fire-and-forget work before closing the
         # helpers/storage it may still depend on.
-        await background_tasks.aclose()
-        await limiter.aclose()
-        await api_meter.aclose()
-        await rename_manager.aclose()
-        await xp_store.aclose()
-        await database.aclose()
+        for service in (
+            background_tasks,
+            limiter,
+            api_meter,
+            rename_manager,
+            xp_store,
+            database,
+        ):
+            try:
+                await service.aclose()
+            except Exception:
+                logger.exception(
+                    "[shutdown] fermeture échouée: %s", type(service).__name__
+                )
         await super().close()
 
 

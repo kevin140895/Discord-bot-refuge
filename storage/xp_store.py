@@ -149,9 +149,11 @@ class XPStore:
                 except asyncio.CancelledError:
                     pass
 
-        # Flush final des mises à jour en attente.
-        await self._process_batch_updates()
-        await self.flush()
+        # Flush final des mises à jour en attente. Un store jamais démarré n'a
+        # rien chargé : l'écrire viderait le fichier existant.
+        if self._started:
+            await self._process_batch_updates()
+            await self.flush()
 
         if self._owns_database:
             await self._database.aclose()
@@ -192,19 +194,23 @@ class XPStore:
             while True:
                 await asyncio.sleep(60)  # Toutes les minutes
 
-                # Traiter les mises à jour en lot
-                await self._process_batch_updates()
+                try:
+                    # Traiter les mises à jour en lot
+                    await self._process_batch_updates()
 
-                # Vérifier périodiquement la taille sans évincer de données.
-                now = _utc_now()
-                if (now - self._last_cleanup).total_seconds() > 600:
-                    await self._cleanup_cache()
-                    self._last_cleanup = now
+                    # Vérifier périodiquement la taille sans évincer de données.
+                    now = _utc_now()
+                    if (now - self._last_cleanup).total_seconds() > 600:
+                        await self._cleanup_cache()
+                        self._last_cleanup = now
 
-                # Filet de sécurité : n'écrire que si des mises à jour n'ont pas
-                # encore été incluses dans un flush réussi.
-                if self._has_unflushed_updates():
-                    await self.flush()
+                    # Filet de sécurité : n'écrire que si des mises à jour n'ont
+                    # pas encore été incluses dans un flush réussi.
+                    if self._has_unflushed_updates():
+                        await self.flush()
+                except Exception:
+                    # Une erreur SQLite passagère ne doit pas arrêter la boucle.
+                    logger.exception("XP Store: maintenance échouée, nouvel essai")
 
         except asyncio.CancelledError:
             pass

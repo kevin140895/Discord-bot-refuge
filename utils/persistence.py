@@ -41,7 +41,7 @@ def read_json_safe(
         return json.loads(p.read_text(encoding="utf-8"))
     except FileNotFoundError:
         logging.warning("JSON file %s not found; trying backup", p)
-    except json.JSONDecodeError:
+    except ValueError:  # JSON ou UTF-8 invalide
         logging.warning("JSON file %s is corrupted; trying backup", p)
     except OSError as e:
         logging.warning("Error reading %s: %s", p, e)
@@ -52,7 +52,7 @@ def read_json_safe(
     except FileNotFoundError:
         logging.warning("Backup file %s not found", bak)
         return fallback
-    except json.JSONDecodeError:
+    except ValueError:  # JSON ou UTF-8 invalide
         logging.warning("Backup file %s is corrupted", bak)
         return fallback
     except OSError as e:

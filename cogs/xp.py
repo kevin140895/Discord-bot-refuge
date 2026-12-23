@@ -388,6 +388,8 @@ async def generate_rank_card(user: discord.User, level: int, xp: int, xp_needed:
 class XPCog(commands.Cog):
     """Fonctionnalités liées à l'XP."""
 
+    _voice_sessions_live = False
+
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
         self.auto_backup_xp.start()
@@ -397,6 +399,11 @@ class XPCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
+        # Discord peut renvoyer READY sans redémarrage du bot : seules les
+        # sessions relues sur disque au démarrage sont périmées.
+        if not self._voice_sessions_live:
+            voice_times.clear()
+            self._voice_sessions_live = True
         now = datetime.now(timezone.utc)
         active: set[str] = set()
         for guild in self.bot.guilds:
@@ -408,18 +415,26 @@ class XPCog(commands.Cog):
                     active.add(uid)
                     # A redémarrage, l'ancien timestamp n'est plus une borne fiable :
                     # le bot ne peut pas observer le temps passé hors ligne.
-                    voice_times[uid] = now
+                    voice_times.setdefault(uid, now)
         for uid in list(voice_times.keys()):
             if uid not in active:
                 voice_times.pop(uid, None)
         await schedule_checkpoint(save_voice_times_to_disk)
 
-    def cog_unload(self) -> None:
+    async def cog_unload(self) -> None:
         self.auto_backup_xp.cancel()
+        # Les checkpoints différés (5 min) sont annulés à l'arrêt du bot.
+        await save_voice_times_to_disk()
+        await save_daily_stats_to_disk()
+        await save_xp_boosts_to_disk()
 
     @tasks.loop(minutes=10)
     async def auto_backup_xp(self) -> None:
-        await xp_flush_cache_to_disk()
+        # Une exception non gérée arrêterait la boucle jusqu'au redémarrage.
+        try:
+            await xp_flush_cache_to_disk()
+        except (OSError, sqlite3.Error) as e:
+            logger.exception("[xp] auto_backup_xp: exception: %s", e)
         try:
             await save_voice_times_to_disk()
         except (OSError, sqlite3.Error) as e:
