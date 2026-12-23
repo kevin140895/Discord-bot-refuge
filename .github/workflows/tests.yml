@@ -207,4 +207,5 @@ jobs:
           python -m pip check
 
       - name: Audit runtime dependency lock
-        run: python -m pip_audit -r requirements.txt
+        # GHSA-rr9w-vmjp-9cg9: no fixed Pillow release yet; the bot never uses ImageMath.
+        run: python -m pip_audit -r requirements.txt --ignore-vuln GHSA-rr9w-vmjp-9cg9
