@@ -1,13 +1,16 @@
 import asyncio
 import copy
-import json
 import logging
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from utils.persist import atomic_write_json, atomic_write_json_async
+from utils.persist import (
+    atomic_write_json,
+    atomic_write_json_async,
+    read_json_safe,
+)
 
 
 class RouletteStore:
@@ -19,12 +22,7 @@ class RouletteStore:
         self._load()
 
     def _load(self):
-        try:
-            with self.data_file.open("r", encoding="utf-8") as f:
-                self.data = json.load(f)
-        except (FileNotFoundError, json.JSONDecodeError):
-            self.data = {}
-            self._save()
+        self.data = read_json_safe(self.data_file)
 
     def _save(self):
         """Persist the current state without blocking a running event loop.

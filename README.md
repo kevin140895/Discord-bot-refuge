@@ -85,6 +85,8 @@ Cette valeur autorise uniquement l'entrypoint du conteneur à démarrer avec les
 
 Le volume Railway doit donc rester monté sur `/app/data`. `RAILWAY_VOLUME_MOUNT_PATH` est fourni automatiquement par Railway et ne doit pas être créé manuellement. `RAILWAY_RUN_UID` est une variable d'infrastructure Railway, pas une variable applicative du bot ; elle n'est donc pas ajoutée à `.env.example`.
 
+Ajouter aussi `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` : Railway laisse 0 seconde par défaut entre SIGTERM et SIGKILL, et le bot n'aurait pas le temps d'enregistrer l'XP et les statistiques à chaque redéploiement.
+
 ### Alertes critiques et observabilité
 
 `CRITICAL_LOG_CHANNEL_ID` fournit uniquement une **notification secondaire** dans Discord. Le handler essaie d'abord le cache `get_channel()`, puis `fetch_channel()` si le salon n'est pas présent en cache. Les tâches d'envoi sont enregistrées dans le registre commun de tâches d'arrière-plan : une erreur de récupération ou d'envoi est donc récupérée et journalisée au lieu d'être absorbée silencieusement.

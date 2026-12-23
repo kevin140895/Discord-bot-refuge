@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import signal
 import sys
 from datetime import datetime, timezone
 
@@ -127,8 +128,19 @@ class DiscordCriticalHandler(logging.Handler):
             self.handleError(record)
 
 
+def _stop_on_sigterm(_signum: int, _frame: object) -> None:
+    """Fermer le bot comme avec Ctrl+C : ``close()`` sauvegarde avant la sortie."""
+    # Un second signal interromprait la sauvegarde en cours.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    signal.raise_signal(signal.SIGINT)
+
+
 def main() -> None:
     configure_logging()
+    # Railway envoie SIGTERM à chaque redéploiement. SIGINT est rétabli au cas où
+    # le processus parent l'aurait ignoré : asyncio n'y réagirait pas.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, _stop_on_sigterm)
 
     intents = discord.Intents(
         guilds=True,

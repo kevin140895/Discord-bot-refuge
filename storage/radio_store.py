@@ -1,9 +1,8 @@
-import json
 import logging
 from pathlib import Path
 from typing import Optional
 
-from utils.persist import atomic_write_json
+from utils.persist import atomic_write_json, read_json_safe
 
 
 class RadioStore:
@@ -13,12 +12,7 @@ class RadioStore:
         self._load()
 
     def _load(self) -> None:
-        try:
-            with self.data_file.open("r", encoding="utf-8") as f:
-                self.data = json.load(f)
-        except (FileNotFoundError, json.JSONDecodeError):
-            self.data = {}
-            self._save()
+        self.data = read_json_safe(self.data_file)
 
     def _save(self) -> None:
         try:
