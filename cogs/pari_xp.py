@@ -781,6 +781,9 @@ class PariXPCog(commands.Cog):
                             payout,
                             guild_id=interaction.guild_id,
                             source="pari_xp",
+                            # La mise n'est pas doublée : doubler le versement
+                            # rendrait la roulette gagnante pour le joueur.
+                            apply_personal_boost=False,
                         )
                     except Exception as e:  # pragma: no cover - defensive
                         logger.exception("[PariXP] credit failed: %s", e)

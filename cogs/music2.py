@@ -66,6 +66,30 @@ MUSIC2_QUEUE_MAX_TRACKS = 25
 MUSIC2_MAX_TRACKS_PER_MEMBER = 5
 MUSIC2_ADD_COOLDOWN_SECONDS = 5.0
 
+# Un lien est ouvert par le serveur du bot : sans cette liste, un membre pourrait
+# lui faire interroger une adresse interne. Les sous-domaines sont acceptés.
+MUSIC2_ALLOWED_DOMAINS = (
+    "youtube.com",
+    "youtu.be",
+    "soundcloud.com",
+    "bandcamp.com",
+    "vimeo.com",
+    "dailymotion.com",
+    "dai.ly",
+    "twitch.tv",
+)
+
+
+def is_allowed_music_url(url: str) -> bool:
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return any(
+        host == domain or host.endswith(f".{domain}")
+        for domain in MUSIC2_ALLOWED_DOMAINS
+    )
+
 
 @dataclass(slots=True)
 class MusicTrack:
@@ -587,6 +611,8 @@ class Music2Cog(commands.Cog):
         lookup = target if is_url else f"ytsearch1:{target}"
         options = {
             "format": "bestaudio/best",
+            # L'extracteur générique ouvre n'importe quelle adresse.
+            "allowed_extractors": ["default", "-generic"],
             "quiet": True,
             "noplaylist": True,
             "skip_download": True,
@@ -797,6 +823,8 @@ class Music2Cog(commands.Cog):
                     break
         if not stream_url:
             raise RuntimeError("Flux audio introuvable")
+        if urlparse(stream_url).scheme not in {"http", "https"}:
+            raise RuntimeError("Flux audio refusé : adresse non HTTP")
 
         raw_headers = info.get("http_headers")
         headers = None
@@ -863,6 +891,16 @@ class Music2Cog(commands.Cog):
             )
             return
 
+        target = query.strip()
+        is_url = urlparse(target).scheme in {"http", "https"}
+        if is_url and not is_allowed_music_url(target):
+            await interaction.response.send_message(
+                "❌ Ce site n'est pas accepté. Utilise un lien YouTube, SoundCloud, "
+                "Bandcamp, Vimeo, Dailymotion ou Twitch, ou tape le titre.",
+                ephemeral=True,
+            )
+            return
+
         rejection = await self._reserve_queue_slot(member.id)
         if rejection is not None:
             await interaction.response.send_message(rejection, ephemeral=True)
@@ -874,8 +912,6 @@ class Music2Cog(commands.Cog):
             await self._release_queue_reservation(member.id)
             raise
 
-        target = query.strip()
-        is_url = urlparse(target).scheme in {"http", "https"}
         mode = "url" if is_url else "texte"
         logger.info(
             "[music2] recherche demandée requester=%s mode=%s",

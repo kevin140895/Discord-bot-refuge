@@ -61,6 +61,11 @@ class RefugeBot(commands.Bot):
         # discord.py creates its shared aiohttp ClientSession from Client
         # options, so the trace must be installed before login/setup_hook.
         kwargs.setdefault("http_trace", create_discord_http_trace(limiter))
+        # Un texte saisi par un membre ne doit jamais notifier tout le serveur.
+        # Les annonces voulues passent ``allowed_mentions`` explicitement.
+        kwargs.setdefault(
+            "allowed_mentions", discord.AllowedMentions(everyone=False)
+        )
         super().__init__(*args, **kwargs)
 
     async def setup_hook(self) -> None:  # type: ignore[override]

@@ -123,6 +123,8 @@ class UpdateAnnounceCog(commands.Cog):
         self.bot = bot
 
     @app_commands.command(name="update", description="Publier une annonce de mise à jour")
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def update(self, interaction: discord.Interaction) -> None:
         await interaction.response.send_modal(UpdateModal(self))
 
@@ -226,9 +228,12 @@ class UpdateAnnounceCog(commands.Cog):
             content_ping = "@here"
         elif ping.isdigit():
             content_ping = f"<@&{ping}>"
+        allowed_mentions = discord.AllowedMentions(everyone=True)
 
         try:
-            msg = await channel.send(content_ping or None, embed=embed)
+            msg = await channel.send(
+                content_ping or None, embed=embed, allowed_mentions=allowed_mentions
+            )
         except discord.Forbidden:
             logger.warning("Permissions insuffisantes pour envoyer dans %s", channel)
             fallback = True
@@ -240,7 +245,9 @@ class UpdateAnnounceCog(commands.Cog):
                     ephemeral=True,
                 )
                 return
-            msg = await channel.send(content_ping or None, embed=embed)
+            msg = await channel.send(
+                content_ping or None, embed=embed, allowed_mentions=allowed_mentions
+            )
         except discord.HTTPException as e:
             await safe_respond(
                 interaction,

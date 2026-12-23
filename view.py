@@ -587,15 +587,19 @@ class RSVPView(discord.ui.View):
         uid = str(interaction.user.id)
         evt.rsvps[uid] = status
         bonus = False
-        if status == "yes" and not evt.first_bonus:
-            if sum(1 for s in evt.rsvps.values() if s == "yes") == 1:
-                evt.first_bonus = True
-                bonus = True
-                try:
-                    await award_xp(interaction.user.id, 50)
-                    logging.info("[game] Bonus XP pour %s", interaction.user.id)
-                except Exception:
-                    logging.exception("[game] Échec attribution bonus XP")
+        # Le créateur est exclu : il pourrait sinon se verser le bonus lui-même.
+        if (
+            status == "yes"
+            and not evt.first_bonus
+            and interaction.user.id != evt.creator_id
+        ):
+            evt.first_bonus = True
+            bonus = True
+            try:
+                await award_xp(interaction.user.id, 50)
+                logging.info("[game] Bonus XP pour %s", interaction.user.id)
+            except Exception:
+                logging.exception("[game] Échec attribution bonus XP")
         await save_event(evt)
         msg = {
             "yes": "Tu participes ✅",
