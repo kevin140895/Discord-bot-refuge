@@ -8,6 +8,7 @@ production class and monkeypatch those services when isolation is required.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import pkgutil
 from typing import Final
@@ -226,6 +227,20 @@ class RefugeBot(commands.Bot):
                 logger.exception(
                     "[shutdown] fermeture échouée: %s", type(service).__name__
                 )
+
+        # A signal stops the gateway reader before close() runs, so the voice
+        # confirmation discord.py waits for (30 s) can no longer arrive.
+        voices = list(self.voice_clients)
+        if voices:
+            await asyncio.wait(
+                [
+                    asyncio.create_task(voice.disconnect(force=True))
+                    for voice in voices
+                ],
+                timeout=2,
+            )
+            for voice in voices:
+                voice.cleanup()
         await super().close()
 
 
