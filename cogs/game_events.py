@@ -19,6 +19,10 @@ from utils.game_events import (
 )
 logger = logging.getLogger(__name__)
 
+# Chaque événement peut verser un bonus d'XP : sans limite, il suffirait d'en
+# créer en boucle.
+MAX_EVENTS_PER_MEMBER_PER_DAY = 3
+
 
 class GameEventModal(discord.ui.Modal):
     """Modal de création d'un événement de jeu."""
@@ -90,6 +94,21 @@ class GameEventsCog(commands.Cog):
                 ephemeral=True,
             )
             return
+        since = datetime.now(timezone.utc) - timedelta(hours=24)
+        recent = sum(
+            1
+            for existing in EVENTS.values()
+            if existing.creator_id == interaction.user.id
+            and existing.created_at > since
+        )
+        if recent >= MAX_EVENTS_PER_MEMBER_PER_DAY:
+            await safe_respond(
+                interaction,
+                f"❌ Limite atteinte : {MAX_EVENTS_PER_MEMBER_PER_DAY} événements "
+                "créés par membre en 24 h.",
+                ephemeral=True,
+            )
+            return
         evt = GameEvent(
             id=uuid.uuid4().hex,
             guild_id=interaction.guild_id,
@@ -140,7 +159,8 @@ class GameEventsCog(commands.Cog):
             channel = guild.get_channel(evt.channel_id)
             if isinstance(channel, discord.TextChannel):
                 await channel.send(
-                    f"Rappel: {evt.game_name} commence dans une heure !"
+                    f"Rappel: {evt.game_name} commence dans une heure !",
+                    allowed_mentions=discord.AllowedMentions.none(),
                 )
             evt.reminder_sent = True
             await save_event(evt)

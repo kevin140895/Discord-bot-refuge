@@ -368,7 +368,26 @@ class MachineASousView(discord.ui.LayoutView):
                 ephemeral=True,
             )
 
+        # Réservé avant le premier ``await`` : deux clics rapprochés liraient
+        # sinon tous les deux « pas encore joué aujourd'hui ».
         uid = str(interaction.user.id)
+        if uid in cog.active_spins:
+            return await interaction.response.send_message(
+                "⏳ Ton tirage précédent est encore en cours.",
+                ephemeral=True,
+            )
+        cog.active_spins.add(uid)
+        try:
+            await self._play_reserved_spin(interaction, cog, uid)
+        finally:
+            cog.active_spins.discard(uid)
+
+    async def _play_reserved_spin(
+        self,
+        interaction: discord.Interaction,
+        cog: "MachineASousCog",
+        uid: str,
+    ) -> None:
         has_claimed = cog.store.has_claimed_today(uid, tz=PARIS_TZ)
 
         # Utilise d'abord un ticket disponible, même si l'utilisateur n'a pas
@@ -406,6 +425,7 @@ class MachineASousCog(commands.Cog):
         self.bot = bot
         self.tz = ZoneInfo(PARIS_TZ)
         self.store = RouletteStore(data_dir=DATA_DIR)
+        self.active_spins: set[str] = set()
         self.current_view_enabled = _is_casino_open()
         self._last_announced_state: Optional[bool] = None
 

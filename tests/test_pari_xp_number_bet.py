@@ -77,7 +77,9 @@ async def test_number_bet_wins_only_when_draw_matches_selected_number(monkeypatc
     await pari_xp.PariXPCog._handle_bet(cog, interaction, "number", 20, 17)
 
     debit.assert_awaited_once_with(42, amount=-20, guild_id=123, source="pari_xp")
-    credit.assert_awaited_once_with(42, 200, guild_id=123, source="pari_xp")
+    credit.assert_awaited_once_with(
+        42, 200, guild_id=123, source="pari_xp", apply_personal_boost=False
+    )
     final_embed = result_message.edit.await_args.kwargs["embed"]
     description = final_embed.description or ""
     assert "Numéro tiré : 17" in description

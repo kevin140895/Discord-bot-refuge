@@ -13,7 +13,7 @@ from discord.ext import commands
 from utils.interactions import safe_respond
 from utils.metrics import measure
 from ui.player_roles_view import PlayerTypePanelView, RolePanelView
-from config import CHANNEL_ROLES, OWNER_ID, XP_VIEWER_ROLE_ID
+from config import CHANNEL_ROLES, OWNER_ID
 logger = logging.getLogger(__name__)
 
 
@@ -22,7 +22,7 @@ class MiscCog(commands.Cog):
         self.bot = bot
 
     @app_commands.command(name="type_joueur", description="Choisir PC, Console ou Mobile")
-    @app_commands.checks.has_role(XP_VIEWER_ROLE_ID)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def type_joueur(self, interaction: discord.Interaction) -> None:
         with measure("slash:type_joueur"):
             if interaction.guild is None:
@@ -45,7 +45,7 @@ class MiscCog(commands.Cog):
         name="roles",
         description="Publier le message de choix des rôles dans le salon dédié",
     )
-    @app_commands.checks.has_role(XP_VIEWER_ROLE_ID)
+    @app_commands.checks.has_permissions(manage_guild=True)
     async def roles(self, interaction: discord.Interaction) -> None:
         with measure("slash:roles"):
             if interaction.guild is None:
