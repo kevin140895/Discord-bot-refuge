@@ -12,6 +12,7 @@ os.environ.setdefault("DISCORD_TOKEN", "dummy")
 
 import bot
 import view
+from ui.player_roles_view import RolePanelView
 from ui.radio_view import RadioView
 
 
@@ -38,10 +39,11 @@ async def test_setup_hook_registers_player_type_view_once(monkeypatch):
     await test_bot.setup_hook()
     # Second call should be idempotent
     await test_bot.setup_hook()
-    assert add_view_mock.call_count == 3
+    assert add_view_mock.call_count == 4
     call_types = [type(c.args[0]) for c in add_view_mock.call_args_list]
     assert call_types == [
         view.PlayerTypeView,
+        RolePanelView,
         RadioView,
         view.StreamerTempVoiceView,
     ]
@@ -60,6 +62,7 @@ async def test_setup_hook_registers_player_type_view_once(monkeypatch):
     call_types = [type(c.args[0]) for c in add_view_mock2.call_args_list]
     assert call_types == [
         view.PlayerTypeView,
+        RolePanelView,
         RadioView,
         view.StreamerTempVoiceView,
     ]

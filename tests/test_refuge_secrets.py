@@ -37,15 +37,13 @@ async def _service(tmp_path):
     )
     voice = _SnapshotStore({"recent_voice_buckets": {}})
     achievements = _SnapshotStore({"users": {}})
-    casino = _SnapshotStore({"recent_buckets": {}, "jackpots": []})
     service = RefugeSecretsService(
         world_store=world_store,
         activity_store=voice,
         achievement_store_=achievements,
-        casino_activity_store=casino,
         timeline_service=_Timeline(),
     )
-    return service, world_store, voice, achievements, casino
+    return service, world_store, voice, achievements
 
 
 def _event_ids(state):
@@ -58,29 +56,10 @@ def _building(state, building_id):
 
 @pytest.mark.asyncio
 async def test_first_sync_is_prospective_and_never_backfills_old_evidence(tmp_path):
-    service, world_store, voice, achievements, casino = await _service(tmp_path)
+    service, world_store, voice, achievements = await _service(tmp_path)
     old = "2026-08-09T10:00:00+00:00"
     voice.snapshot = {"recent_voice_buckets": {old: 60}}
     achievements.snapshot = {"users": {"42": {next(iter(ACHIEVEMENT_BY_ID)): old}}}
-    casino.snapshot = {
-        "recent_buckets": {
-            old: {
-                "roulette_wagered_xp": 100,
-                "roulette_payout_xp": 100,
-                "machine_payout_xp": 0,
-                "transactions": 2,
-            }
-        },
-        "jackpots": [
-            {
-                "event_id": "old",
-                "user_id": 42,
-                "tier": 1000,
-                "occurred_at": old,
-            }
-        ],
-    }
-
     activated_at = datetime(2026, 8, 9, 16, 50, tzinfo=timezone.utc)
     first = await service.sync(at=activated_at)
     second = await service.sync(
@@ -96,7 +75,7 @@ async def test_first_sync_is_prospective_and_never_backfills_old_evidence(tmp_pa
 
 @pytest.mark.asyncio
 async def test_fire_discovers_only_from_real_post_activation_dayparts(tmp_path):
-    service, world_store, voice, _achievements, _casino = await _service(tmp_path)
+    service, world_store, voice, _achievements = await _service(tmp_path)
     await service.sync(at=datetime(2026, 8, 8, 0, 0, tzinfo=timezone.utc))
 
     # Europe/Paris in August is UTC+2: 07:00, 12:00, 20:00 and 23:00 local.
@@ -137,7 +116,7 @@ async def test_fire_discovers_only_from_real_post_activation_dayparts(tmp_path):
 
 @pytest.mark.asyncio
 async def test_hall_secrets_use_post_activation_achievement_history(tmp_path):
-    service, world_store, _voice, achievements, _casino = await _service(tmp_path)
+    service, world_store, _voice, achievements = await _service(tmp_path)
     await service.sync(at=datetime(2026, 8, 8, 0, 0, tzinfo=timezone.utc))
 
     by_category = {}
@@ -174,94 +153,3 @@ async def test_hall_secrets_use_post_activation_achievement_history(tmp_path):
         "hall:secret:endless_book",
         "hall:secret:forgotten_crown",
     }.issubset(_event_ids(state))
-
-
-@pytest.mark.asyncio
-async def test_casino_regular_and_secret_markers_are_separate_and_idempotent(tmp_path):
-    service, world_store, _voice, _achievements, casino = await _service(tmp_path)
-    await service.sync(at=datetime(2026, 8, 8, 0, 0, tzinfo=timezone.utc))
-
-    # 23:00 local provides real night activity. The jackpot timestamps are
-    # deliberately inside the configured closed window (07:00 local).
-    casino.snapshot = {
-        "recent_buckets": {
-            "2026-08-09T21:00:00+00:00": {
-                "roulette_wagered_xp": 100,
-                "roulette_payout_xp": 150,
-                "machine_payout_xp": 500,
-                "transactions": 4,
-            }
-        },
-        "jackpots": [
-            {
-                "event_id": "j500",
-                "user_id": 42,
-                "tier": 500,
-                "occurred_at": "2026-08-09T05:00:00+00:00",
-            },
-            {
-                "event_id": "j1000",
-                "user_id": 99,
-                "tier": 1000,
-                "occurred_at": "2026-08-09T05:01:00+00:00",
-            },
-        ],
-    }
-    first = await service.sync(
-        at=datetime(2026, 8, 9, 21, 5, tzinfo=timezone.utc)
-    )
-
-    state = await world_store.get_state()
-    casino_building = _building(state, "casino")
-    assert {"grand_heist", "black_night", "break_in"}.issubset(
-        set(casino_building.state["casino_events"])
-    )
-    assert {"diamond", "ghost_player"}.issubset(
-        set(casino_building.state["secret_events"])
-    )
-    assert any(item.marker_id == "diamond" for item in first.discoveries)
-    for event in state.events:
-        if event.event_type.endswith("secret_discovered"):
-            assert "condition" not in event.data
-            assert "trigger" not in event.data
-
-    again = await service.sync(
-        at=datetime(2026, 8, 9, 21, 6, tzinfo=timezone.utc)
-    )
-    assert again.discoveries == ()
-
-
-@pytest.mark.asyncio
-async def test_casino_break_even_and_house_positive_patterns_unlock_once(tmp_path):
-    service, world_store, _voice, _achievements, casino = await _service(tmp_path)
-    await service.sync(at=datetime(2026, 8, 8, 0, 0, tzinfo=timezone.utc))
-
-    casino.snapshot = {
-        "recent_buckets": {
-            "2026-08-09T10:00:00+00:00": {
-                "roulette_wagered_xp": 200,
-                "roulette_payout_xp": 200,
-                "machine_payout_xp": 0,
-                "transactions": 4,
-            }
-        },
-        "jackpots": [],
-    }
-    await service.sync(at=datetime(2026, 8, 9, 10, 5, tzinfo=timezone.utc))
-    state = await world_store.get_state()
-    assert "black_cat" in _building(state, "casino").state["secret_events"]
-
-    casino.snapshot = {
-        "recent_buckets": {
-            "2026-08-10T10:00:00+00:00": {
-                "roulette_wagered_xp": 300,
-                "roulette_payout_xp": 100,
-                "machine_payout_xp": 0,
-                "transactions": 4,
-            }
-        },
-        "jackpots": [],
-    }
-    await service.sync(at=datetime(2026, 8, 10, 10, 5, tzinfo=timezone.utc))
-    state = await world_store.get_state()
-    assert "house_always_wins" in _building(state, "casino").state["casino_events"]

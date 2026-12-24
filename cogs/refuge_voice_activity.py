@@ -53,6 +53,11 @@ class RefugeVoiceActivityCog(commands.Cog):
         )
 
     @commands.Cog.listener()
+    async def on_resumed(self) -> None:
+        # ``on_disconnect`` a tout arrêté et une reprise n'envoie pas ``on_ready``.
+        await self.on_ready()
+
+    @commands.Cog.listener()
     async def on_disconnect(self) -> None:
         try:
             await self.tracker.stop_all(at=datetime.now(timezone.utc))
