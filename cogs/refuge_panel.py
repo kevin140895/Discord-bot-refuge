@@ -276,6 +276,13 @@ class RefugePanelCog(commands.Cog):
             except discord.NotFound:
                 # The whole old channel is gone, so its panel is definitively gone.
                 return True
+            except discord.Forbidden:
+                # Un refus d'accès ne se résout pas en réessayant.
+                logger.warning(
+                    "[refuge] Accès perdu à l'ancien salon du panneau: %s",
+                    panel.channel_id,
+                )
+                return True
             except discord.HTTPException:
                 logger.warning(
                     "[refuge] Ancien salon du panneau temporairement inaccessible: %s",
@@ -292,6 +299,12 @@ class RefugePanelCog(commands.Cog):
             old_message = await old_channel.fetch_message(panel.message_id)
             await old_message.delete()
         except discord.NotFound:
+            return True
+        except discord.Forbidden:
+            logger.warning(
+                "[refuge] Accès perdu à l'ancien salon du panneau: %s",
+                panel.channel_id,
+            )
             return True
         except discord.HTTPException:
             logger.warning(

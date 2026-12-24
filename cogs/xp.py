@@ -274,7 +274,7 @@ def _remember_finished_personal_boost(
 
 
 def add_xp_boost(user_id: int, duration_minutes: float) -> None:
-    """Active un bonus Double XP personnel pendant ``duration_minutes``."""
+    """Active ou prolonge le Double XP personnel de ``duration_minutes``."""
     uid = str(user_id)
     now = datetime.now(timezone.utc)
     current_expiry = XP_BOOSTS.get(uid)
@@ -283,12 +283,13 @@ def add_xp_boost(user_id: int, duration_minutes: float) -> None:
     if current_expiry is not None and _as_utc(current_expiry) > now:
         # Une prolongation boutique doit conserver le début réel du boost.
         start = _as_utc(current_start) if current_start is not None else now
+        base = _as_utc(current_expiry)
     else:
         _remember_finished_personal_boost(uid, current_start, current_expiry)
-        start = now
+        start = base = now
 
     XP_BOOST_STARTS[uid] = start
-    XP_BOOSTS[uid] = now + timedelta(minutes=float(duration_minutes))
+    XP_BOOSTS[uid] = base + timedelta(minutes=float(duration_minutes))
     asyncio.create_task(save_xp_boosts_to_disk())
 
 

@@ -30,8 +30,8 @@ class GameEventModal(discord.ui.Modal):
     def __init__(self, cog: "GameEventsCog") -> None:
         super().__init__(title="Organiser un jeu")
         self.cog = cog
-        self.game_type = discord.ui.TextInput(label="Type de jeu")
-        self.game_name = discord.ui.TextInput(label="Nom du jeu")
+        self.game_type = discord.ui.TextInput(label="Type de jeu", max_length=60)
+        self.game_name = discord.ui.TextInput(label="Nom du jeu", max_length=60)
         self.date_time = discord.ui.TextInput(
             label="Date & heure (JJ/MM/AAAA HH:MM)",
             placeholder="22/10/2025 20:30",
@@ -94,7 +94,15 @@ class GameEventsCog(commands.Cog):
                 ephemeral=True,
             )
             return
-        since = datetime.now(timezone.utc) - timedelta(hours=24)
+        now = datetime.now(timezone.utc)
+        if dt <= now:
+            await safe_respond(
+                interaction,
+                "❌ Cette date est déjà passée.",
+                ephemeral=True,
+            )
+            return
+        since = now - timedelta(hours=24)
         recent = sum(
             1
             for existing in EVENTS.values()
@@ -167,7 +175,7 @@ class GameEventsCog(commands.Cog):
         # T-10 minutes: création salon vocal et DMs
         if evt.state == "scheduled" and now >= evt.time - timedelta(minutes=10):
             creator = guild.get_member(evt.creator_id)
-            name = f"👥 {creator.display_name if creator else 'Joueur'}・{evt.game_name}"
+            name = f"👥 {creator.display_name if creator else 'Joueur'}・{evt.game_name}"[:100]
             category = guild.get_channel(TEMP_VC_CATEGORY)
             try:
                 vc = await guild.create_voice_channel(name, category=category)
@@ -176,8 +184,11 @@ class GameEventsCog(commands.Cog):
                 logger.exception("[game] création salon échouée pour %s", evt.id)
                 return  # Early return to avoid inconsistent state without voice_channel_id
             set_voice_channel(evt, vc.id)
+            # Avant les messages privés : un échec d'envoi ne doit pas recréer le
+            # salon, et un clic RSVP peut modifier la liste pendant l'envoi.
+            evt.state = "waiting"
             await save_event(evt)
-            for uid, status in evt.rsvps.items():
+            for uid, status in list(evt.rsvps.items()):
                 if status in {"yes", "maybe"}:
                     member = guild.get_member(int(uid))
                     if member:
@@ -187,8 +198,6 @@ class GameEventsCog(commands.Cog):
                             )
                         except discord.HTTPException:
                             logger.info("[game] DM refusé pour %s", uid)
-            evt.state = "waiting"
-            await save_event(evt)
             logger.info("[game] Salon vocal créé pour %s", evt.id)
         # À l'heure H: annonce ou attente
         if evt.state in {"scheduled", "waiting"} and now >= evt.time:

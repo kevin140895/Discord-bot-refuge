@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 PORTAL_TITLE = "📬 Centre de Retours & Support"
 PORTAL_CUSTOM_IDS = frozenset({"btn_suggestion", "btn_bug", "btn_avis"})
 PORTAL_ACCENT = discord.Color.gold()
+# Limite Discord d'un champ d'embed : au-delà, le retour serait refusé et perdu.
+MAX_FIELD_LENGTH = 1024
 
 
 @dataclass(frozen=True)
@@ -271,10 +273,12 @@ class SuggestionModal(discord.ui.Modal):
         super().__init__(title=cfg.modal_title, custom_id=cfg.modal_custom_id)
         self.cog = cog
         self.idea_title = discord.ui.TextInput(
+            max_length=MAX_FIELD_LENGTH,
             label="Titre de l'idée",
             placeholder='ex: "Salon Musique"',
         )
         self.idea_description = discord.ui.TextInput(
+            max_length=MAX_FIELD_LENGTH,
             label="Description détaillée",
             placeholder='ex: "Pourquoi c\'est utile..."',
             style=discord.TextStyle.paragraph,
@@ -299,15 +303,18 @@ class BugReportModal(discord.ui.Modal):
         super().__init__(title=cfg.modal_title, custom_id=cfg.modal_custom_id)
         self.cog = cog
         self.system = discord.ui.TextInput(
+            max_length=MAX_FIELD_LENGTH,
             label="Système impacté",
             placeholder='ex: "Commande /rank"',
         )
         self.problem = discord.ui.TextInput(
+            max_length=MAX_FIELD_LENGTH,
             label="Description du problème",
             placeholder='ex: "Le bot ne répond pas..."',
             style=discord.TextStyle.paragraph,
         )
         self.repro = discord.ui.TextInput(
+            max_length=MAX_FIELD_LENGTH,
             label="Reproduction (Optionnel)",
             placeholder='ex: "Cliquez ici puis là..."',
             style=discord.TextStyle.paragraph,
@@ -335,10 +342,12 @@ class OpinionModal(discord.ui.Modal):
         super().__init__(title=cfg.modal_title, custom_id=cfg.modal_custom_id)
         self.cog = cog
         self.rating = discord.ui.TextInput(
+            max_length=MAX_FIELD_LENGTH,
             label="Note /5",
             placeholder='ex: "5/5"',
         )
         self.comment = discord.ui.TextInput(
+            max_length=MAX_FIELD_LENGTH,
             label="Commentaire",
             placeholder='ex: "Super serveur mais..."',
             style=discord.TextStyle.paragraph,

@@ -203,6 +203,15 @@ def _projects_from_construction(
     return tuple(options)
 
 
+def _offered_project_ids(construction: RefugeConstructionState) -> tuple[str, ...]:
+    offered = tuple(
+        option.project_id
+        for option in _projects_from_construction(construction)
+        if option.project_id in PROJECT_BY_ID
+    )
+    return offered or tuple(PROJECT_BY_ID)
+
+
 def _votes(construction: RefugeConstructionState) -> dict[str, str]:
     raw = construction.data.get("votes", {})
     if not isinstance(raw, Mapping):
@@ -366,6 +375,15 @@ class RefugeConstructionService:
         pending = _pending_goals(state)
         if not pending:
             return state, False
+        built = {building.building_id for building in state.buildings}
+        projects = [
+            project
+            for project in CONSTRUCTION_PROJECTS
+            if project.building_id not in built
+        ]
+        if not projects:
+            # Tout est bâti : l'objectif reste en attente d'un nouveau monument.
+            return state, False
 
         goal = pending.pop(0)
         goal_id = str(goal["id"])
@@ -374,7 +392,7 @@ class RefugeConstructionService:
             "source_goal_id": goal_id,
             "source_goal_title": str(goal.get("title") or "Objectif communautaire"),
             "source_goal_metric": str(goal.get("metric_key") or ""),
-            "projects": [project.to_dict() for project in CONSTRUCTION_PROJECTS],
+            "projects": [project.to_dict() for project in projects],
             "votes": {},
             "winner_method": None,
             "final_results": {},
@@ -424,7 +442,7 @@ class RefugeConstructionService:
         if project is None:
             raise RuntimeError(f"unknown construction winner: {winner_id}")
 
-        all_ids = tuple(project.project_id for project in CONSTRUCTION_PROJECTS)
+        all_ids = _offered_project_ids(construction)
         counts = _vote_counts(construction, all_ids)
         data = dict(construction.data)
         data["winner_method"] = winner_method
@@ -466,7 +484,7 @@ class RefugeConstructionService:
         now: datetime,
         config: RefugeConstructionConfig,
     ) -> RefugeWorldState:
-        all_ids = tuple(project.project_id for project in CONSTRUCTION_PROJECTS)
+        all_ids = _offered_project_ids(construction)
 
         if construction.status == CONSTRUCTION_STATUS_VOTING:
             counts = _vote_counts(construction, all_ids)
