@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -24,7 +24,9 @@ class DummyVoiceChannel:
         self.name = name
         self.members = list(members or [])
         self.category_id = category_id
-        self.created_at = created_at or datetime.now(timezone.utc)
+        self.created_at = created_at or (
+            datetime.now(timezone.utc) - timedelta(hours=1)
+        )
         self.delete = AsyncMock()
 
 

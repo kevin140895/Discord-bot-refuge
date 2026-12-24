@@ -67,6 +67,7 @@ class DummyResponse:
 def discord_types(monkeypatch):
     monkeypatch.setattr(controls.discord, "VoiceChannel", DummyVoiceChannel)
     monkeypatch.setattr(controls.discord, "Member", DummyMember)
+    monkeypatch.setattr(controls, "load_temp_vc_registry", lambda: {99: {}})
 
 
 @pytest.mark.asyncio

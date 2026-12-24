@@ -14,6 +14,9 @@ class DummyVoice:
     def is_playing(self) -> bool:
         return False
 
+    def is_paused(self) -> bool:
+        return False
+
     def play(self, source, after=None):  # pragma: no cover - simple setter
         self.play_called_with = source
 

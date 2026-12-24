@@ -26,6 +26,9 @@ class DummyVoice:
         self.playing = False
         self.paused = False
 
+    def is_connected(self) -> bool:
+        return True
+
     def is_playing(self) -> bool:
         return self.playing
 

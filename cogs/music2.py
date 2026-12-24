@@ -52,6 +52,9 @@ MUSIC2_YTDLP_RETRIES = 3
 MUSIC2_YTDLP_EXTRACTOR_RETRIES = 3
 MUSIC2_EXTRACTION_ATTEMPTS = 2
 MUSIC2_EXTRACTION_RETRY_DELAY_SECONDS = 0.75
+# Les extractions passent une par une : une seule trop longue bloque les autres.
+MUSIC2_EXTRACTION_TIMEOUT_SECONDS = 60.0
+MUSIC2_VOICE_RETRY_DELAY_SECONDS = 5.0
 MUSIC2_SEARCH_CANDIDATES = 5
 MUSIC2_SEARCH_SUFFIX = "audio"
 # Direct media URLs returned by yt-dlp are short-lived. Reuse a freshly resolved
@@ -78,6 +81,10 @@ MUSIC2_ALLOWED_DOMAINS = (
     "dai.ly",
     "twitch.tv",
 )
+
+
+class VoiceUnavailable(RuntimeError):
+    """Le vocal est coupé : le titre n'est pas en cause et doit rester en file."""
 
 
 def is_allowed_music_url(url: str) -> bool:
@@ -299,6 +306,7 @@ class Music2Cog(commands.Cog):
         self.current: MusicTrack | None = None
         self._radio_restore_stream: str | None = None
         self._generation = 0
+        self._voice_retry_task: asyncio.Task[None] | None = None
         self._extract_lock = asyncio.Lock()
         self._play_lock = asyncio.Lock()
         self._queue_admission_lock = asyncio.Lock()
@@ -597,14 +605,20 @@ class Music2Cog(commands.Cog):
             return
 
         await asyncio.sleep(0.25)
-        radio = self._radio_cog()
-        if self.current is not None and radio is not None:
-            if getattr(radio, "stream_url", None):
-                self._generation += 1
-                self.current = None
-                self.queue.clear()
-                self._radio_restore_stream = None
+        if self.current is not None:
+            self._give_way_to_station()
         await self.refresh_panel()
+
+    def _give_way_to_station(self) -> bool:
+        """Annuler la file si une station a été choisie à la main."""
+        if not getattr(self._radio_cog(), "stream_url", None):
+            return False
+        logger.info("[music2] reprise radio manuelle détectée; file annulée")
+        self._generation += 1
+        self.current = None
+        self.queue.clear()
+        self._radio_restore_stream = None
+        return True
 
     def _extract_info_sync(self, target: str) -> dict:
         is_url = urlparse(target).scheme in {"http", "https"}
@@ -615,6 +629,7 @@ class Music2Cog(commands.Cog):
             "allowed_extractors": ["default", "-generic"],
             "quiet": True,
             "noplaylist": True,
+            "playlist_items": "1",
             "skip_download": True,
             "socket_timeout": MUSIC2_YTDLP_SOCKET_TIMEOUT_SECONDS,
             "retries": MUSIC2_YTDLP_RETRIES,
@@ -624,9 +639,9 @@ class Music2Cog(commands.Cog):
             info = ydl.extract_info(lookup, download=False)
             if info is None:
                 raise RuntimeError("Aucun résultat")
-            entries = info.get("entries") if hasattr(info, "get") else None
-            if entries is not None:
-                info = next((entry for entry in entries if entry), None)
+            # Une chaîne contient des onglets, qui contiennent les vidéos.
+            while hasattr(info, "get") and info.get("entries") is not None:
+                info = next((entry for entry in info["entries"] if entry), None)
             if info is None or not hasattr(info, "get"):
                 raise RuntimeError("Aucun résultat exploitable")
             return dict(info)
@@ -733,7 +748,10 @@ class Music2Cog(commands.Cog):
                         attempt,
                         MUSIC2_EXTRACTION_ATTEMPTS,
                     )
-                    info = await asyncio.to_thread(self._extract_info_sync, target)
+                    info = await asyncio.wait_for(
+                        asyncio.to_thread(self._extract_info_sync, target),
+                        MUSIC2_EXTRACTION_TIMEOUT_SECONDS,
+                    )
                     if attempt > 1:
                         logger.info(
                             "[music2] yt-dlp %s rétabli à la tentative %d",
@@ -749,7 +767,9 @@ class Music2Cog(commands.Cog):
                     return info
                 except Exception as exc:
                     last_error = exc
-                    if attempt >= MUSIC2_EXTRACTION_ATTEMPTS:
+                    if attempt >= MUSIC2_EXTRACTION_ATTEMPTS or isinstance(
+                        exc, TimeoutError
+                    ):
                         logger.warning(
                             "[music2] yt-dlp %s échec après %d tentative(s): %s",
                             purpose,
@@ -784,7 +804,10 @@ class Music2Cog(commands.Cog):
                         attempt,
                         MUSIC2_EXTRACTION_ATTEMPTS,
                     )
-                    info = await asyncio.to_thread(self._search_info_sync, target)
+                    info = await asyncio.wait_for(
+                        asyncio.to_thread(self._search_info_sync, target),
+                        MUSIC2_EXTRACTION_TIMEOUT_SECONDS,
+                    )
                     if attempt > 1:
                         logger.info(
                             "[music2] recherche multi-résultats rétablie à la tentative %d",
@@ -794,7 +817,9 @@ class Music2Cog(commands.Cog):
                     return info
                 except Exception as exc:
                     last_error = exc
-                    if attempt >= MUSIC2_EXTRACTION_ATTEMPTS:
+                    if attempt >= MUSIC2_EXTRACTION_ATTEMPTS or isinstance(
+                        exc, TimeoutError
+                    ):
                         logger.warning(
                             "[music2] recherche multi-résultats en échec après %d tentative(s): %s",
                             attempt,
@@ -942,16 +967,17 @@ class Music2Cog(commands.Cog):
             bool(track.cached_stream_url),
         )
         await self._commit_reserved_track(track)
-        position = len(self.queue)
         if self.current is None:
             await self._play_next()
-            position = 0
 
-        if position == 0 and self.current is not None:
+        if self.current is track:
             message = f"▶️ **{track.title}** démarre."
-        elif position == 0:
+        elif track not in self.queue:
             message = f"⚠️ **{track.title}** n'a pas pu démarrer."
+        elif self.current is None:
+            message = f"⏳ **{track.title}** démarrera au retour du vocal."
         else:
+            position = self.queue.index(track) + 1
             message = f"➕ **{track.title}** ajouté à la file (position {position})."
         await interaction.followup.send(message, ephemeral=True)
         await self.refresh_panel()
@@ -1006,7 +1032,7 @@ class Music2Cog(commands.Cog):
 
         radio.voice = await ensure_voice(self.bot, RADIO_VC_ID, voice)
         if radio.voice is None:
-            raise RuntimeError("Connexion vocale impossible")
+            raise VoiceUnavailable("Connexion vocale impossible")
         return radio
 
     async def _play_next(self) -> None:
@@ -1031,7 +1057,12 @@ class Music2Cog(commands.Cog):
                 )
                 radio = await self._suspend_radio()
                 stream_url, headers = await self._resolve_stream(track)
+                # Titre passé ou station choisie pendant la recherche.
+                if generation != self._generation or self._give_way_to_station():
+                    return
                 voice = radio.voice
+                if not voice.is_connected():
+                    raise VoiceUnavailable("Vocal en cours de reconnexion")
                 if voice and (voice.is_playing() or voice.is_paused()):
                     voice.stop()
 
@@ -1055,8 +1086,20 @@ class Music2Cog(commands.Cog):
                     track.title,
                     generation,
                 )
+            except VoiceUnavailable as exc:
+                logger.warning("[music2] %s; file conservée", exc)
+                if generation != self._generation:
+                    return
+                self.current = None
+                self.queue.appendleft(track)
+                if self._voice_retry_task is None or self._voice_retry_task.done():
+                    self._voice_retry_task = asyncio.create_task(
+                        self._retry_when_voice_returns()
+                    )
             except Exception:
                 logger.exception("[music2] lecture de %s impossible", track.webpage_url)
+                if generation != self._generation:
+                    return
                 self.current = None
                 if self.queue:
                     asyncio.create_task(self._play_next())
@@ -1064,6 +1107,15 @@ class Music2Cog(commands.Cog):
                     await self._restore_radio()
 
         await self.refresh_panel()
+
+    async def _retry_when_voice_returns(self) -> None:
+        while self.queue and self.current is None:
+            await asyncio.sleep(MUSIC2_VOICE_RETRY_DELAY_SECONDS)
+            if self._give_way_to_station():
+                await self.refresh_panel()
+                return
+            if self.current is None:
+                await self._play_next()
 
     async def _handle_track_end(
         self, generation: int, error: Exception | None
@@ -1080,12 +1132,7 @@ class Music2Cog(commands.Cog):
         else:
             logger.info("[music2] fin de piste génération=%d", generation)
 
-        radio = self._radio_cog()
-        if radio is not None and getattr(radio, "stream_url", None):
-            logger.info("[music2] reprise radio manuelle détectée; file annulée")
-            self.current = None
-            self.queue.clear()
-            self._radio_restore_stream = None
+        if self._give_way_to_station():
             await self.refresh_panel()
             return
 

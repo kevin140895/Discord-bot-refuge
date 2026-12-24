@@ -1,4 +1,5 @@
 import logging
+from datetime import timedelta
 from typing import Mapping
 
 import discord
@@ -7,6 +8,9 @@ from discord.ext import commands
 from storage.temp_vc_store import GENERIC_TEMP_VC_TYPE, TempVCRecord
 
 logger = logging.getLogger(__name__)
+
+# Le salon est enregistré avant le déplacement du membre qui l'a demandé.
+NEW_CHANNEL_GRACE = timedelta(seconds=60)
 
 
 def _is_complete_provenance_record(
@@ -67,6 +71,8 @@ async def delete_empty_managed_temp_vcs(
             )
             continue
         if channel.members:
+            continue
+        if discord.utils.utcnow() - channel.created_at < NEW_CHANNEL_GRACE:
             continue
 
         try:

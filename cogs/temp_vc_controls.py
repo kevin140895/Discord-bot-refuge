@@ -12,6 +12,7 @@ from storage.temp_vc_control_store import (
     load_temp_vc_owners,
     save_temp_vc_owners_async,
 )
+from storage.temp_vc_store import load_temp_vc_registry
 
 logger = logging.getLogger(__name__)
 
@@ -332,12 +333,15 @@ class TempVCControlsCog(commands.Cog):
         return any(member.id == owner_id for member in channel.members)
 
     def _is_standard_temp_channel(self, channel: discord.VoiceChannel) -> bool:
-        """Return whether the channel belongs to the existing standard temp category."""
+        """Return whether the bot created this channel in the standard temp category."""
         category_id = getattr(channel, "category_id", None)
         if category_id is None:
             category = getattr(channel, "category", None)
             category_id = getattr(category, "id", None)
-        return category_id == TEMP_VC_CATEGORY
+        return (
+            category_id == TEMP_VC_CATEGORY
+            and channel.id in load_temp_vc_registry()
+        )
 
     async def _ensure_owner_access(
         self,
@@ -426,6 +430,9 @@ class TempVCControlsCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
+        # Serveur Discord indisponible : tous ses salons manquent au cache.
+        if self.bot.get_channel(TEMP_VC_CATEGORY) is None:
+            return
         changed = False
         for channel_id in list(self._owners):
             channel = self.bot.get_channel(channel_id)
