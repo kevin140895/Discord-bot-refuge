@@ -12,7 +12,7 @@ import os
 import time
 from collections import deque, defaultdict
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Deque, Dict, List, Tuple
 from zoneinfo import ZoneInfo
@@ -21,6 +21,9 @@ import config
 from utils.persistence import ensure_dir
 
 _PARIS_TZ = ZoneInfo("Europe/Paris")
+
+# Les totaux mensuels sont gardés ; seul le détail appel par appel est purgé.
+RAW_RETENTION_DAYS = 30
 
 # Context variable used only when a caller explicitly provides useful command
 # information. APIMeter deliberately does not inspect Python stacks on REST calls.
@@ -359,6 +362,18 @@ class APIMeter:
             await self._ingest_event(item)
             raw_buffer.append(item)
 
+    def _purge_raw_files(self, day: str) -> None:
+        """Remove raw daily files older than ``RAW_RETENTION_DAYS`` before ``day``."""
+
+        limit = datetime.fromisoformat(day) - timedelta(days=RAW_RETENTION_DAYS)
+        oldest = f"api_metrics-{limit:%Y-%m-%d}.jsonl"
+        for path in self.data_dir.glob("api_metrics-????-??-??.jsonl"):
+            if path.name < oldest:
+                try:
+                    path.unlink(missing_ok=True)
+                except OSError:
+                    self.logger.warning("failed to remove old metrics %s", path.name)
+
     def _flush(self, items: List[Dict[str, Any]]) -> None:
         """Append raw events to the JSONL file matching each event's own day."""
 
@@ -372,6 +387,8 @@ class APIMeter:
 
         for day, day_items in by_day.items():
             path = self.data_dir / f"api_metrics-{day}.jsonl"
+            if not path.exists():
+                self._purge_raw_files(day)
             with path.open("a", encoding="utf-8") as f:
                 for item in day_items:
                     json.dump(item, f, ensure_ascii=False)

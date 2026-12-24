@@ -372,6 +372,12 @@ class StreamerTempVCCog(commands.Cog):
             ephemeral=True,
         )
 
+        if member.voice is None or member.voice.channel is None:
+            # Discord ne déplace qu'un membre déjà en vocal : il a le délai
+            # habituel pour rejoindre avant la suppression du salon vide.
+            self._schedule_delete(channel.id)
+            return
+
         try:
             await member.move_to(channel)
         except discord.HTTPException:

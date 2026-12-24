@@ -170,15 +170,9 @@ def classify_question(question: str) -> AssistantIntent:
     if any(token in text for token in ("double xp", "boost xp", "boost")):
         return AssistantIntent.BOOST
 
-    if any(
-        token in text
-        for token in (
-            "xp",
-            "niveau",
-            "rang",
-            "level",
-            "progression",
-        )
+    # Mots entiers : « explique », « orange » ou « étranger » n'en font pas partie.
+    if re.search(
+        r"(?<![a-z])(?:xp|niveaux?|rangs?|levels?|progressions?)(?![a-z])", text
     ):
         return AssistantIntent.XP
 

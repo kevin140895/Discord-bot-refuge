@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 
 from utils.timezones import PARIS_TZ
 
@@ -100,8 +100,9 @@ def split_interval_by_season(
 ) -> list[tuple[str, int]]:
     """Split a voice interval across Paris month boundaries."""
 
-    start = _as_paris(started_at)
-    end = _as_paris(ended_at)
+    # En UTC : Python ignore le changement d'heure entre deux dates de Paris.
+    start = _as_paris(started_at).astimezone(timezone.utc)
+    end = _as_paris(ended_at).astimezone(timezone.utc)
     if end <= start:
         return []
 
@@ -110,7 +111,7 @@ def split_interval_by_season(
     while cursor < end:
         season_id = season_id_for(cursor)
         _, season_end = season_bounds(season_id)
-        chunk_end = min(end, season_end)
+        chunk_end = min(end, season_end.astimezone(timezone.utc))
         seconds = int((chunk_end - cursor).total_seconds())
         if seconds > 0:
             parts.append((season_id, seconds))

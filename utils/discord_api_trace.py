@@ -60,6 +60,12 @@ def _normalise_route(url: Any) -> tuple[str, str | None]:
                 index += 1
             continue
 
+        if part == "interactions" and index + 2 < len(parts):
+            # /interactions/{id}/{token}/callback : jeton secret et ID unique.
+            normalised += ["{id}", "{token}"]
+            index += 3
+            continue
+
         if part.isdigit():
             normalised[-1] = "{id}"
 

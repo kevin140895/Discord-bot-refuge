@@ -95,6 +95,9 @@ class DiscordCriticalHandler(logging.Handler):
                 "is not messageable"
             )
 
+        if len(message) > 1900:
+            # Discord refuse plus de 2000 caractères ; l'erreur est à la fin.
+            message = f"{message[:500]}\n[…]\n{message[-1390:]}"
         await send(f"```{message}```")
 
     def _schedule_send(self, message: str) -> None:
