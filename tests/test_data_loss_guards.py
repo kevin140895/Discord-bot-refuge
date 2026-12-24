@@ -138,6 +138,7 @@ async def test_unloading_seasonal_cog_waits_for_the_flush(monkeypatch):
     flush = AsyncMock()
     monkeypatch.setattr(seasonal.season_store, "flush", flush)
     cog = object.__new__(seasonal.SeasonalLeaderboardsCog)
+    cog._voice_sessions = {}
 
     await discord.utils.maybe_coroutine(cog.cog_unload)
 
