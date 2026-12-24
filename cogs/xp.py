@@ -242,6 +242,14 @@ async def award_xp(
     )
     old_level, new_level, old_xp, new_xp = result
     delta = new_xp - old_xp
+    logger.info(
+        "[xp] user=%s source=%s demandé=%+d appliqué=%+d total=%d",
+        user_id,
+        source,
+        requested_amount,
+        delta,
+        new_xp,
+    )
     observe_casino_xp_transaction(
         user_id=user_id,
         source=source,

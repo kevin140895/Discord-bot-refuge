@@ -10,7 +10,8 @@ import cogs.xp as xp
 
 
 @pytest.mark.asyncio
-async def test_shop_double_xp_activates_real_award_path(monkeypatch):
+async def test_shop_double_xp_activates_real_award_path(monkeypatch, caplog):
+    caplog.set_level("INFO", logger="cogs.xp")
     xp.XP_BOOSTS.clear()
     monkeypatch.setattr(xp, "save_xp_boosts_to_disk", AsyncMock())
 
@@ -55,6 +56,8 @@ async def test_shop_double_xp_activates_real_award_path(monkeypatch):
         guild_id=123,
         source="integration_test",
     )
+    # Seule trace du doublement dans les logs Railway.
+    assert "user=42 source=integration_test demandé=+10 appliqué=+20" in caplog.text
 
 
 @pytest.mark.asyncio
