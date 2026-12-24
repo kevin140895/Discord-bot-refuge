@@ -15,6 +15,9 @@ class DummyVoice:
     def is_playing(self) -> bool:
         return False
 
+    def is_paused(self) -> bool:
+        return False
+
     def play(self, source, after=None) -> None:  # pragma: no cover - only sets flag
         self.play_called = True
 

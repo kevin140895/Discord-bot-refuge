@@ -92,6 +92,9 @@ def play_stream(
     profil même lorsque yt-dlp ne fournit aucun en-tête HTTP.
     """
     if voice and not voice.is_playing():
+        # ``play`` remplace un lecteur en pause sans fermer son FFmpeg.
+        if voice.is_paused():
+            voice.stop()
         if shutil.which("ffmpeg") is None:
             logger.warning("FFmpeg introuvable: impossible de lire le flux %s", stream_url)
             return

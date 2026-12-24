@@ -439,8 +439,10 @@ class TempVCCog(commands.Cog):
                 await self._ensure_rename_worker()
 
             removed = False
+            # Serveur Discord indisponible : tous ses salons manquent au cache.
+            guild_loaded = self.bot.get_channel(TEMP_VC_CATEGORY) is not None
             for cid in list(TEMP_VC_IDS):
-                if self.bot.get_channel(cid) is None:
+                if guild_loaded and self.bot.get_channel(cid) is None:
                     TEMP_VC_REGISTRY.pop(cid, None)
                     TEMP_VC_IDS.discard(cid)
                     self._last_names.pop(cid, None)
