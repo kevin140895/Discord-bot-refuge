@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
-from typing import Any, Final, Mapping, Sequence
+from datetime import datetime, timezone
+from typing import Any, Final, Mapping
 
 from models.refuge_world import (
     RefugeBuildingState,
@@ -10,22 +10,12 @@ from models.refuge_world import (
     RefugeWorldState,
 )
 from rendering.refuge_world import RefugeRenderContext
-from services.refuge_casino import (
-    CASINO_BUILDING_ID,
-    CASINO_EVENTS,
-    CASINO_SECRET_EVENTS,
-    casino_is_open,
-)
 from services.refuge_fire import FIRE_BUILDING_ID, FIRE_SECRET_EVENTS
 from services.refuge_hall import HALL_BUILDING_ID, HALL_SECRET_EVENTS
 from services.refuge_timeline import RefugeTimelineService, refuge_timeline_service
 from services.refuge_world_coordination import refuge_world_mutation_lock
 from storage.achievement_store import AchievementStore, achievement_store
 from storage.refuge_activity_store import RefugeActivityStore, refuge_activity_store
-from storage.refuge_casino_activity_store import (
-    RefugeCasinoActivityStore,
-    refuge_casino_activity_store,
-)
 from storage.refuge_world_store import RefugeWorldStore, refuge_world_store
 from utils.achievements import ACHIEVEMENT_BY_ID
 from utils.timezones import PARIS_TZ
@@ -33,7 +23,6 @@ from utils.timezones import PARIS_TZ
 
 REFUGE_SECRETS_STATE_KEY: Final[str] = "refuge_secrets"
 REFUGE_SECRETS_VERSION: Final[int] = 1
-RECENT_CASINO_WINDOW_SECONDS: Final[int] = 24 * 60 * 60
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,62 +160,6 @@ def _achievement_evidence(
     return tuple(events)
 
 
-def _casino_evidence(
-    snapshot: Mapping[str, Any],
-    *,
-    enabled_at: datetime,
-    now: datetime,
-) -> tuple[dict[str, int], tuple[dict[str, Any], ...], tuple[datetime, ...]]:
-    cutoff = max(enabled_at, now - timedelta(seconds=RECENT_CASINO_WINDOW_SECONDS))
-    totals = {
-        "roulette_wagered_xp": 0,
-        "roulette_payout_xp": 0,
-        "machine_payout_xp": 0,
-        "transactions": 0,
-    }
-    transaction_times: list[datetime] = []
-    raw_buckets = snapshot.get("recent_buckets", {})
-    if isinstance(raw_buckets, Mapping):
-        for raw_key, raw_payload in raw_buckets.items():
-            if not isinstance(raw_payload, Mapping):
-                continue
-            moment = _parse_timestamp(raw_key)
-            if moment is None or moment < cutoff or moment > now:
-                continue
-            for field in totals:
-                try:
-                    totals[field] += max(0, int(raw_payload.get(field, 0)))
-                except (TypeError, ValueError):
-                    continue
-            try:
-                transactions = max(0, int(raw_payload.get("transactions", 0)))
-            except (TypeError, ValueError):
-                transactions = 0
-            if transactions > 0:
-                transaction_times.append(moment)
-
-    jackpots: list[dict[str, Any]] = []
-    raw_jackpots = snapshot.get("jackpots", [])
-    if isinstance(raw_jackpots, list):
-        for item in raw_jackpots:
-            if not isinstance(item, Mapping):
-                continue
-            moment = _parse_timestamp(item.get("occurred_at"))
-            if moment is None or moment < enabled_at or moment > now:
-                continue
-            candidate = dict(item)
-            candidate["_moment"] = moment
-            jackpots.append(candidate)
-    jackpots.sort(
-        key=lambda item: (
-            item.get("_moment", datetime.min.replace(tzinfo=timezone.utc)),
-            str(item.get("event_id", "")),
-        )
-    )
-    transaction_times.sort()
-    return totals, tuple(jackpots), tuple(transaction_times)
-
-
 def _discovery_exists(state: RefugeWorldState, event_id: str) -> bool:
     return any(event.event_id == event_id for event in state.events)
 
@@ -275,12 +208,11 @@ def _discover(
     return updated, discovery
 
 
-def _latest_time(values: Sequence[datetime], fallback: datetime) -> datetime:
-    return max(values) if values else fallback
-
-
 class RefugeSecretsService:
-    """Discover hidden Refuge events from real, prospective community evidence."""
+    """Discover hidden Fire and Hall events from prospective community evidence.
+
+    Casino legends belong to ``CasinoLegendService`` (V2.2 rules) only.
+    """
 
     def __init__(
         self,
@@ -288,13 +220,11 @@ class RefugeSecretsService:
         world_store: RefugeWorldStore = refuge_world_store,
         activity_store: RefugeActivityStore = refuge_activity_store,
         achievement_store_: AchievementStore = achievement_store,
-        casino_activity_store: RefugeCasinoActivityStore = refuge_casino_activity_store,
         timeline_service: RefugeTimelineService = refuge_timeline_service,
     ) -> None:
         self.world_store = world_store
         self.activity_store = activity_store
         self.achievement_store = achievement_store_
-        self.casino_activity_store = casino_activity_store
         self.timeline_service = timeline_service
 
     async def sync(self, *, at: datetime | None = None) -> RefugeSecretsSyncResult:
@@ -319,7 +249,6 @@ class RefugeSecretsService:
 
         voice_snapshot = await self.activity_store.get_snapshot()
         achievement_snapshot = await self.achievement_store.get_snapshot()
-        casino_snapshot = await self.casino_activity_store.get_snapshot(at=now)
 
         voice = _voice_evidence(
             voice_snapshot,
@@ -328,11 +257,6 @@ class RefugeSecretsService:
         )
         achievements = _achievement_evidence(
             achievement_snapshot,
-            enabled_at=enabled_at,
-            now=now,
-        )
-        casino_totals, jackpots, transaction_times = _casino_evidence(
-            casino_snapshot,
             enabled_at=enabled_at,
             now=now,
         )
@@ -441,129 +365,6 @@ class RefugeSecretsService:
                 event_type="hall_secret_discovered",
                 occurred_at=achievements[-1][0],
                 marker_data_key="secret_id",
-            )
-            if discovery:
-                discoveries.append(discovery)
-
-        # Casino regular events and secrets use only observed prospective flows.
-        wagered = int(casino_totals["roulette_wagered_xp"])
-        paid = int(casino_totals["roulette_payout_xp"]) + int(
-            casino_totals["machine_payout_xp"]
-        )
-        transactions = int(casino_totals["transactions"])
-        casino_occurrence = _latest_time(transaction_times, now)
-
-        if transactions > 0 and wagered > 0 and paid > wagered:
-            state, discovery = _discover(
-                state,
-                building_id=CASINO_BUILDING_ID,
-                marker_id="grand_heist",
-                name=CASINO_EVENTS["grand_heist"],
-                state_key="casino_events",
-                event_id="casino:casino_events:grand_heist",
-                event_type="casino_event_discovered",
-                occurred_at=casino_occurrence,
-                marker_data_key="marker_id",
-            )
-            if discovery:
-                discoveries.append(discovery)
-
-        if transactions > 0 and any(
-            RefugeRenderContext.from_datetime(moment.astimezone(PARIS_TZ)).daypart == "night"
-            for moment in transaction_times
-        ):
-            state, discovery = _discover(
-                state,
-                building_id=CASINO_BUILDING_ID,
-                marker_id="black_night",
-                name=CASINO_EVENTS["black_night"],
-                state_key="casino_events",
-                event_id="casino:casino_events:black_night",
-                event_type="casino_event_discovered",
-                occurred_at=casino_occurrence,
-                marker_data_key="marker_id",
-            )
-            if discovery:
-                discoveries.append(discovery)
-
-        jackpot_500 = [item for item in jackpots if int(item.get("tier", 0) or 0) == 500]
-        if jackpot_500:
-            state, discovery = _discover(
-                state,
-                building_id=CASINO_BUILDING_ID,
-                marker_id="break_in",
-                name=CASINO_EVENTS["break_in"],
-                state_key="casino_events",
-                event_id="casino:casino_events:break_in",
-                event_type="casino_event_discovered",
-                occurred_at=jackpot_500[0]["_moment"],
-                marker_data_key="marker_id",
-            )
-            if discovery:
-                discoveries.append(discovery)
-
-        if transactions > 0 and wagered > 0 and paid > 0 and wagered > paid:
-            state, discovery = _discover(
-                state,
-                building_id=CASINO_BUILDING_ID,
-                marker_id="house_always_wins",
-                name=CASINO_EVENTS["house_always_wins"],
-                state_key="casino_events",
-                event_id="casino:casino_events:house_always_wins",
-                event_type="casino_event_discovered",
-                occurred_at=casino_occurrence,
-                marker_data_key="marker_id",
-            )
-            if discovery:
-                discoveries.append(discovery)
-
-        if transactions > 0 and wagered > 0 and paid > 0 and wagered == paid:
-            state, discovery = _discover(
-                state,
-                building_id=CASINO_BUILDING_ID,
-                marker_id="black_cat",
-                name=CASINO_SECRET_EVENTS["black_cat"],
-                state_key="secret_events",
-                event_id="casino:secret_events:black_cat",
-                event_type="casino_secret_discovered",
-                occurred_at=casino_occurrence,
-                marker_data_key="marker_id",
-            )
-            if discovery:
-                discoveries.append(discovery)
-
-        jackpot_1000 = [item for item in jackpots if int(item.get("tier", 0) or 0) == 1000]
-        if jackpot_1000:
-            state, discovery = _discover(
-                state,
-                building_id=CASINO_BUILDING_ID,
-                marker_id="diamond",
-                name=CASINO_SECRET_EVENTS["diamond"],
-                state_key="secret_events",
-                event_id="casino:secret_events:diamond",
-                event_type="casino_secret_discovered",
-                occurred_at=jackpot_1000[0]["_moment"],
-                marker_data_key="marker_id",
-            )
-            if discovery:
-                discoveries.append(discovery)
-
-        ghost_jackpots = [
-            item
-            for item in jackpots
-            if not casino_is_open(item["_moment"])
-        ]
-        if ghost_jackpots:
-            state, discovery = _discover(
-                state,
-                building_id=CASINO_BUILDING_ID,
-                marker_id="ghost_player",
-                name=CASINO_SECRET_EVENTS["ghost_player"],
-                state_key="secret_events",
-                event_id="casino:secret_events:ghost_player",
-                event_type="casino_secret_discovered",
-                occurred_at=ghost_jackpots[0]["_moment"],
-                marker_data_key="marker_id",
             )
             if discovery:
                 discoveries.append(discovery)

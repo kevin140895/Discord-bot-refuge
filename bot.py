@@ -21,6 +21,7 @@ import cogs
 
 from storage.db import database
 from storage.xp_store import xp_store
+from ui.player_roles_view import RolePanelView
 from ui.radio_view import RadioView
 from utils.api_meter import api_meter
 from utils.background_tasks import background_tasks
@@ -124,12 +125,11 @@ class RefugeBot(commands.Bot):
             if required not in loaded_names:
                 await self.load_extension(f"cogs.{required}")
 
-        # Sync application commands. Use guild-specific sync when ``GUILD_ID``
-        # is defined so commands appear instantly on that server.
+        # A guild sync only publishes the commands bound to that guild, so the
+        # global sync is always needed for all the others.
         if GUILD_ID:
             await self.tree.sync(guild=discord.Object(id=GUILD_ID))
-        else:
-            await self.tree.sync()
+        await self.tree.sync()
 
         # Register persistent views. ``add_view`` can only be called once per
         # view instance; protect against duplicates when ``setup_hook`` runs
@@ -137,6 +137,10 @@ class RefugeBot(commands.Bot):
         if not getattr(self, "_player_type_view_added", False):
             self.add_view(PlayerTypeView())
             self._player_type_view_added = True
+
+        if not getattr(self, "_role_panel_view_added", False):
+            self.add_view(RolePanelView())
+            self._role_panel_view_added = True
 
         if not getattr(self, "_radio_view_added", False):
             self.add_view(RadioView())
