@@ -81,7 +81,9 @@ class RefugeJournalStore:
             await self._load_locked()
             if isinstance(self._data.get("baseline"), Mapping):
                 return False
-            self._data["baseline"] = {
+            # La mémoire ne change qu'une fois le fichier écrit.
+            data = deepcopy(self._data)
+            data["baseline"] = {
                 "captured_at": moment.astimezone(timezone.utc).isoformat(),
                 "users": {
                     str(user_id): {str(field): int(value) for field, value in payload.items()}
@@ -89,7 +91,8 @@ class RefugeJournalStore:
                     if isinstance(payload, Mapping)
                 },
             }
-            await atomic_write_json_async(self.path, self._data)
+            await atomic_write_json_async(self.path, data)
+            self._data = data
             return True
 
     async def was_published(self, publication_key: str) -> bool:
@@ -116,7 +119,8 @@ class RefugeJournalStore:
         period_end_utc = period_end.astimezone(timezone.utc)
         async with self._get_lock():
             await self._load_locked()
-            published = self._data.setdefault("published", {})
+            data = deepcopy(self._data)
+            published = data.setdefault("published", {})
             published[publication_key] = {
                 "issue_number": max(1, int(issue_number)),
                 "message_id": int(message_id),
@@ -131,12 +135,12 @@ class RefugeJournalStore:
                     key=lambda item: str(item[1].get("published_at", "")),
                     reverse=True,
                 )[:104]
-                self._data["published"] = dict(ordered)
-            self._data["last_issue_number"] = max(
-                int(self._data.get("last_issue_number", 0)),
+                data["published"] = dict(ordered)
+            data["last_issue_number"] = max(
+                int(data.get("last_issue_number", 0)),
                 int(issue_number),
             )
-            self._data["baseline"] = {
+            data["baseline"] = {
                 "captured_at": period_end_utc.isoformat(),
                 "users": {
                     str(user_id): {str(field): int(value) for field, value in payload.items()}
@@ -144,7 +148,8 @@ class RefugeJournalStore:
                     if isinstance(payload, Mapping)
                 },
             }
-            await atomic_write_json_async(self.path, self._data)
+            await atomic_write_json_async(self.path, data)
+            self._data = data
 
 
 refuge_journal_store = RefugeJournalStore()

@@ -14,6 +14,7 @@ import pkgutil
 from typing import Final
 
 import discord
+from discord import app_commands
 from discord.ext import commands
 
 from config import DISABLED_COGS, GUILD_ID, LEVEL_FEED_CHANNEL_ID
@@ -26,6 +27,7 @@ from ui.radio_view import RadioView
 from utils.api_meter import api_meter
 from utils.background_tasks import background_tasks
 from utils.discord_api_trace import create_discord_http_trace
+from utils.interactions import safe_respond
 from utils.rename_manager import rename_manager
 from utils.rate_limit import GlobalRateLimiter, limiter as _limiter
 from utils.ytdlp_auth import configure_ytdlp_auth
@@ -69,6 +71,24 @@ class RefugeBot(commands.Bot):
             "allowed_mentions", discord.AllowedMentions(everyone=False)
         )
         super().__init__(*args, **kwargs)
+        self.tree.error(self._on_app_command_error)
+
+    async def _on_app_command_error(
+        self,
+        interaction: discord.Interaction,
+        error: app_commands.AppCommandError,
+    ) -> None:
+        """Answer every failed slash command instead of leaving it silent."""
+        if isinstance(error, app_commands.CheckFailure):
+            message = "❌ Tu n'as pas la permission d'utiliser cette commande."
+        else:
+            logger.error(
+                "Slash command failed: %s",
+                getattr(interaction.command, "qualified_name", "?"),
+                exc_info=error,
+            )
+            message = "❌ Une erreur est survenue. Réessaie plus tard."
+        await safe_respond(interaction, message, ephemeral=True)
 
     async def setup_hook(self) -> None:  # type: ignore[override]
         """Start background helpers and synchronise the command tree."""

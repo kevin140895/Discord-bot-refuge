@@ -7,6 +7,11 @@ from typing import Any, List
 from utils.storage import load_json, save_json
 
 
+# shortcut: limite d'achat par article comptée sur ces entrées seulement, passer
+# à SQLite si un article est un jour limité à vie (aucun aujourd'hui).
+MAX_TRANSACTIONS = 5000
+
+
 class TransactionStore:
     """Simple JSON-backed transaction ledger.
 
@@ -25,17 +30,13 @@ class TransactionStore:
         self._lock = asyncio.Lock()
 
     async def add(self, transaction: Any) -> None:
-        """Append ``transaction`` only if the ledger can be persisted."""
+        """Append ``transaction`` if the ledger can be persisted, dropping the oldest."""
         async with self._lock:
-            self.transactions.append(transaction)
-            try:
-                await save_json(self.path, self.transactions)
-            except Exception:
-                # The lock guarantees this is still the append performed by
-                # this call. Keep the in-memory ledger aligned with disk when
-                # persistence fails so callers can safely log/retry the audit.
-                self.transactions.pop()
-                raise
+            kept = [*self.transactions, transaction][-MAX_TRANSACTIONS:]
+            await save_json(self.path, kept)
+            # Only once written: keep the in-memory ledger aligned with disk
+            # so callers can safely log/retry the audit after a failure.
+            self.transactions = kept
 
     async def clear(self) -> None:
         """Remove all transactions and persist the empty ledger."""

@@ -67,8 +67,7 @@ Dans Railway :
 2. Ouvrir **Volumes**.
 3. Vérifier qu'un volume est attaché au service.
 4. Vérifier que son **Mount Path** correspond exactement à `DATA_DIR`.
-   - si `DATA_DIR=/data`, monter le volume sur `/data` ;
-   - si `DATA_DIR=/app/data`, monter le volume sur `/app/data`.
+   - avec l'image du dépôt et `RAILWAY_RUN_UID=0`, utiliser `/app/data` : `docker-entrypoint.sh` refuse de démarrer avec un volume monté ailleurs, par exemple sur `/data`.
 5. Ne pas activer plusieurs replicas qui écrivent simultanément dans cette base SQLite.
 6. Après déploiement, vérifier les logs de démarrage pour `SQLite persistence ready` puis l'absence d'erreur SQLite.
 

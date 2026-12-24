@@ -183,7 +183,12 @@ async def test_handle_bet_win_uses_active_atomic_debit(monkeypatch):
 
     debit.assert_awaited_once_with(42, amount=-20, guild_id=123, source="pari_xp")
     credit.assert_awaited_once_with(
-        42, 40, guild_id=123, source="pari_xp", apply_personal_boost=False
+        42,
+        40,
+        guild_id=123,
+        source="pari_xp",
+        apply_personal_boost=False,
+        season_amount=20,
     )
     assert cog.state["total_bets"] == 20
     assert cog.state["total_winnings"] == 40

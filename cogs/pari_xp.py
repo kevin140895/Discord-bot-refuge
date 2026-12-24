@@ -784,6 +784,7 @@ class PariXPCog(commands.Cog):
                             # La mise n'est pas doublée : doubler le versement
                             # rendrait la roulette gagnante pour le joueur.
                             apply_personal_boost=False,
+                            season_amount=payout - amount,
                         )
                     except Exception as e:  # pragma: no cover - defensive
                         logger.exception("[PariXP] credit failed: %s", e)

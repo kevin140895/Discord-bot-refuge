@@ -56,7 +56,7 @@ class GameEventsCog(commands.Cog):
         self.bot = bot
         load_events()
         for evt in EVENTS.values():
-            if evt.state in {"scheduled", "waiting"}:
+            if evt.state in {"scheduled", "waiting", "running"}:
                 try:
                     bot.add_view(RSVPView(evt.id), message_id=evt.message_id)
                 except Exception:

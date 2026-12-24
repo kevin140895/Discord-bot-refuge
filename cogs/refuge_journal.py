@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from datetime import datetime, timezone
@@ -34,6 +35,7 @@ class RefugeJournalCog(commands.Cog):
 
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
+        self._publish_lock = asyncio.Lock()
 
     async def cog_load(self) -> None:
         try:
@@ -74,6 +76,13 @@ class RefugeJournalCog(commands.Cog):
         return await refuge_journal_service.build_issue(at=at, guild_id=guild_id)
 
     async def _publish(self, *, at: datetime | None = None) -> tuple[bool, str]:
+        # La boucle du dimanche et ``/journal publier`` peuvent se croiser.
+        async with self._publish_lock:
+            return await self._publish_locked(at=at)
+
+    async def _publish_locked(
+        self, *, at: datetime | None = None
+    ) -> tuple[bool, str]:
         now = at or datetime.now(timezone.utc)
         if now.tzinfo is None:
             now = now.replace(tzinfo=timezone.utc)

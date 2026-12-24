@@ -64,7 +64,7 @@ def test_bot_blocks_everyone_mentions_by_default():
 @pytest.mark.asyncio
 async def test_update_can_still_ping_everyone_on_purpose(monkeypatch):
     monkeypatch.setattr(
-        update_announce, "_bump_version", AsyncMock(return_value="1.0.1")
+        update_announce, "atomic_write_json_async", AsyncMock()
     )
     channel = SimpleNamespace(
         send=AsyncMock(return_value=SimpleNamespace(jump_url="url")), mention="#maj"
@@ -220,7 +220,8 @@ async def test_personal_double_xp_does_not_double_roulette_payout(monkeypatch):
     )
     credited = AsyncMock(return_value=(3, 3, 980, 1180))
     monkeypatch.setattr(xp.xp_store, "add_xp", credited)
-    monkeypatch.setattr(xp.season_store, "record", AsyncMock())
+    season_record = AsyncMock()
+    monkeypatch.setattr(xp.season_store, "record", season_record)
     monkeypatch.setattr(xp, "observe_casino_xp_transaction", Mock())
 
     interaction = SimpleNamespace(
@@ -233,6 +234,8 @@ async def test_personal_double_xp_does_not_double_roulette_payout(monkeypatch):
     await cog._handle_bet(interaction, "number", 20, 17)
 
     credited.assert_awaited_once_with(42, 200, guild_id=123, source="pari_xp")
+    # La saison ne compte que le gain net : la mise rendue n'est pas gagnée.
+    assert season_record.await_args.kwargs["xp_earned"] == 180
 
 
 @pytest.mark.asyncio
@@ -280,7 +283,7 @@ async def test_slot_machine_double_click_gives_a_single_daily_spin(
     # Le verrou est libéré : l'essai suivant reçoit le refus quotidien normal.
     third = make_interaction()
     await panel.handle_play(third)
-    assert "déjà joué" in third.response.send_message.await_args.args[0]
+    assert "déjà joué" in third.followup.send.await_args.args[0]
     award.assert_awaited_once()
     await cog.store.flush()
 

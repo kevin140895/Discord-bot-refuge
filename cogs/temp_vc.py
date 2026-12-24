@@ -353,8 +353,13 @@ class TempVCCog(commands.Cog):
         before: discord.VoiceState,
         after: discord.VoiceState,
     ) -> None:
-        # 1) Création quand on rejoint le lobby générique
-        if after.channel and after.channel.id == LOBBY_VC_ID:
+        # 1) Création quand on rejoint le lobby générique, pas quand on y coupe
+        #    son micro
+        if (
+            after.channel
+            and after.channel.id == LOBBY_VC_ID
+            and before.channel != after.channel
+        ):
             new_vc = await self._create_temp_vc(member)
             logger.info(
                 "[temp_vc] created temporary channel '%s' (ID %s) for %s (%s)",

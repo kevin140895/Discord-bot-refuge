@@ -12,6 +12,7 @@ class RadioStore:
         self._load()
 
     def _load(self) -> None:
+        # Relu à chaque accès : Radio et Music 2.0 ont chacun leur instance.
         self.data = read_json_safe(self.data_file)
 
     def _save(self) -> None:
@@ -21,6 +22,7 @@ class RadioStore:
             logging.error("[RadioStore] Écriture échouée pour %s: %s", self.data_file, e)
 
     def set_radio_message(self, channel_id: int | str, message_id: int | str) -> None:
+        self._load()
         self.data["message"] = {
             "channel_id": str(channel_id),
             "message_id": str(message_id),
@@ -28,13 +30,16 @@ class RadioStore:
         self._save()
 
     def get_radio_message(self) -> Optional[dict]:
+        self._load()
         return self.data.get("message")
 
     def clear_radio_message(self) -> None:
+        self._load()
         self.data.pop("message", None)
         self._save()
 
     def set_music_message(self, channel_id: int | str, message_id: int | str) -> None:
+        self._load()
         self.data["music_message"] = {
             "channel_id": str(channel_id),
             "message_id": str(message_id),
@@ -42,8 +47,10 @@ class RadioStore:
         self._save()
 
     def get_music_message(self) -> Optional[dict]:
+        self._load()
         return self.data.get("music_message")
 
     def clear_music_message(self) -> None:
+        self._load()
         self.data.pop("music_message", None)
         self._save()

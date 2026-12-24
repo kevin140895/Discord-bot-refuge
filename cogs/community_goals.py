@@ -160,15 +160,6 @@ class CommunityGoalsCog(commands.Cog):
             except (TypeError, ValueError):
                 ends_at = now
 
-            if now >= ends_at:
-                await community_goal_store.finish_goal(
-                    str(goal["id"]),
-                    status="expired",
-                    final_progress=progress,
-                    at=now,
-                )
-                continue
-
             if progress >= int(goal.get("target", 0)):
                 finished = await community_goal_store.finish_goal(
                     str(goal["id"]),
@@ -178,6 +169,13 @@ class CommunityGoalsCog(commands.Cog):
                 )
                 if finished is not None:
                     await self._announce_completion(finished, progress)
+            elif now >= ends_at:
+                await community_goal_store.finish_goal(
+                    str(goal["id"]),
+                    status="expired",
+                    final_progress=progress,
+                    at=now,
+                )
 
     @tasks.loop(minutes=1)
     async def evaluate_community_goals(self) -> None:
