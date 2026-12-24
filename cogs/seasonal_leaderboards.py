@@ -67,7 +67,23 @@ class SeasonalLeaderboardsCog(commands.Cog):
 
     async def cog_unload(self) -> None:
         self.flush_season_stats.cancel()
+        # Après un redémarrage, les sessions en cours repartent de zéro.
+        now = datetime.now(timezone.utc)
+        for user_id in list(self._voice_sessions):
+            await self._credit_voice_session(user_id, now)
         await season_store.flush()
+
+    async def _credit_voice_session(self, user_id: int, now: datetime) -> None:
+        started_at = self._voice_sessions.pop(user_id, None)
+        if started_at is None:
+            return
+        for season_id, seconds in split_interval_by_season(started_at, now):
+            await season_store.record(
+                user_id,
+                season_id=season_id,
+                at=now,
+                voice_seconds=seconds,
+            )
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
@@ -109,15 +125,7 @@ class SeasonalLeaderboardsCog(commands.Cog):
 
         now = datetime.now(timezone.utc)
         if before.channel is not None:
-            started_at = self._voice_sessions.pop(member.id, None)
-            if started_at is not None:
-                for season_id, seconds in split_interval_by_season(started_at, now):
-                    await season_store.record(
-                        member.id,
-                        season_id=season_id,
-                        at=now,
-                        voice_seconds=seconds,
-                    )
+            await self._credit_voice_session(member.id, now)
 
         if after.channel is not None:
             self._voice_sessions[member.id] = now

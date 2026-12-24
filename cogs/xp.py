@@ -429,10 +429,80 @@ class XPCog(commands.Cog):
 
     async def cog_unload(self) -> None:
         self.auto_backup_xp.cancel()
+        # Avant on_ready, les sessions relues sur disque sont périmées.
+        if self._voice_sessions_live:
+            await self._credit_running_voice_sessions()
         # Les checkpoints différés (5 min) sont annulés à l'arrêt du bot.
         await save_voice_times_to_disk()
         await save_daily_stats_to_disk()
         await save_xp_boosts_to_disk()
+        # Le module des saisons est déchargé avant celui-ci : l'XP créditée
+        # ci-dessus ne serait plus écrite.
+        await season_store.flush()
+
+    async def _credit_running_voice_sessions(self) -> None:
+        """Solde le vocal en cours : après un redémarrage, il repart de zéro."""
+        now = datetime.now(PARIS_TZ)
+        for guild in self.bot.guilds:
+            for channel in (*guild.voice_channels, *guild.stage_channels):
+                for member in channel.members:
+                    try:
+                        await self._credit_voice_session(
+                            member, channel.id, now, leaving=False
+                        )
+                    except Exception:
+                        logger.exception(
+                            "[xp] Temps vocal non crédité à l'arrêt pour %s", member.id
+                        )
+
+    async def _credit_voice_session(
+        self,
+        member: discord.Member,
+        channel_id: int,
+        now: datetime,
+        *,
+        leaving: bool,
+    ) -> bool:
+        """Attribue l'XP et le temps de la session en cours, puis la termine.
+
+        Renvoie ``True`` si le membre qui quitte le vocal doit être remercié.
+        """
+        uid = str(member.id)
+        start = voice_times.pop(uid, None)
+        if start is None:
+            return False
+        duration = now - start
+        event_mult = get_multiplier(channel_id, member.id)
+        if event_mult != 1.0:
+            record_participant(channel_id, member.id)
+        xp_amount = calculate_voice_xp(
+            member.id,
+            start,
+            now,
+            event_multiplier=event_mult,
+        )
+        await award_xp(
+            member.id,
+            xp_amount,
+            guild_id=member.guild.id,
+            source="voice_leave",
+            apply_personal_boost=False,
+        )
+        # Statistiques quotidiennes (en secondes)
+        day = now.date().isoformat()
+        async with DAILY_LOCK:
+            _prune_stale_daily_stats(day)
+            d = DAILY_STATS.setdefault(day, {})
+            u = d.setdefault(uid, {"messages": 0, "voice": 0})
+            u["voice"] = int(u.get("voice", 0)) + int(duration.total_seconds())
+            should_thank = (
+                leaving
+                and u["voice"] >= 2 * 3600
+                and not u.get("voice_thanked")
+            )
+            if should_thank:
+                u["voice_thanked"] = True
+        return should_thank
 
     @tasks.loop(minutes=10)
     async def auto_backup_xp(self) -> None:
@@ -495,51 +565,21 @@ class XPCog(commands.Cog):
 
         # Déconnexion ou changement de salon : calculer la durée et attribuer l'XP
         if before.channel is not None:
-            start = voice_times.pop(uid, None)
-            if start is not None:
-                duration = now - start
-                event_mult = get_multiplier(before.channel.id, member.id)
-                if event_mult != 1.0:
-                    record_participant(before.channel.id, member.id)
-                xp_amount = calculate_voice_xp(
-                    member.id,
-                    start,
-                    now,
-                    event_multiplier=event_mult,
-                )
-                old_lvl, new_lvl, old_xp, new_xp = await award_xp(
-                    member.id,
-                    xp_amount,
-                    guild_id=member.guild.id,
-                    source="voice_leave",
-                    apply_personal_boost=False,
-                )
-                # Statistiques quotidiennes (en secondes)
-                day = now.date().isoformat()
-                async with DAILY_LOCK:
-                    _prune_stale_daily_stats(day)
-                    d = DAILY_STATS.setdefault(day, {})
-                    u = d.setdefault(uid, {"messages": 0, "voice": 0})
-                    u["voice"] = int(u.get("voice", 0)) + int(duration.total_seconds())
-                    should_thank = (
-                        after.channel is None
-                        and u["voice"] >= 2 * 3600
-                        and not u.get("voice_thanked")
-                    )
-                    if should_thank:
-                        u["voice_thanked"] = True
-                await schedule_checkpoint(save_daily_stats_to_disk)
-                if should_thank:
-                    channel = member.guild.get_channel(ANNOUNCE_CHANNEL_ID)
-                    if channel is not None:
-                        await channel.send(
-                            (
-                                f"🎧✨ Merci à toi {member.mention} !\n"
-                                "Tu viens de passer plus de 2h en vocal dans Le Refuge 🕑\n"
-                                "Ta présence fait vivre la communauté et rend nos moments encore plus agréables 🙌\n\n"
-                                "Continue à partager ces instants avec nous"
-                            )
+            should_thank = await self._credit_voice_session(
+                member, before.channel.id, now, leaving=after.channel is None
+            )
+            await schedule_checkpoint(save_daily_stats_to_disk)
+            if should_thank:
+                channel = member.guild.get_channel(ANNOUNCE_CHANNEL_ID)
+                if channel is not None:
+                    await channel.send(
+                        (
+                            f"🎧✨ Merci à toi {member.mention} !\n"
+                            "Tu viens de passer plus de 2h en vocal dans Le Refuge 🕑\n"
+                            "Ta présence fait vivre la communauté et rend nos moments encore plus agréables 🙌\n\n"
+                            "Continue à partager ces instants avec nous"
                         )
+                    )
 
         # Connexion à un nouveau salon
         if after.channel is not None:
