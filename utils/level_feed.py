@@ -113,8 +113,11 @@ class LevelFeedRouter:
             last_msg = self._pari_xp_messages.get(key)
             try:
                 if last_msg:
-                    await safe_message_edit(last_msg, embed=embed)
-                else:
+                    try:
+                        await safe_message_edit(last_msg, embed=embed)
+                    except discord.NotFound:
+                        last_msg = None  # message supprimé : on en renvoie un
+                if last_msg is None:
                     last_msg = await channel.send(embed=embed)
                     self._pari_xp_messages[key] = last_msg
                 self.metrics[f"level_feed.sent.{event.source}"] += 1

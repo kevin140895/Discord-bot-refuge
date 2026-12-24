@@ -219,6 +219,7 @@ async def award_xp(
     source: str = "manual",
     *,
     apply_personal_boost: bool = True,
+    season_amount: int | None = None,
 ) -> tuple[int, int, int, int]:
     """Modifie l'XP de ``user_id`` via le :class:`XPStore`.
 
@@ -226,6 +227,9 @@ async def award_xp(
     l'attribution. Les gains vocaux calculent eux-mêmes les intersections
     temporelles et passent ``apply_personal_boost=False`` pour éviter de doubler
     rétroactivement toute la session au moment de la déconnexion.
+
+    ``season_amount`` remplace le gain compté dans la saison, par exemple quand
+    une partie de ``amount`` rend une mise déjà débitée.
     """
     now = datetime.now(timezone.utc)
     requested_amount = int(amount)
@@ -245,13 +249,14 @@ async def award_xp(
         applied_delta=delta,
         at=now,
     )
-    if should_count_xp_source(source, delta):
+    season_delta = delta if season_amount is None else season_amount
+    if should_count_xp_source(source, season_delta):
         try:
-            await season_store.record(user_id, at=now, xp_earned=delta)
+            await season_store.record(user_id, at=now, xp_earned=season_delta)
         except Exception:
             logger.exception(
                 "[season] Impossible d'enregistrer %s XP saisonnière pour %s",
-                delta,
+                season_delta,
                 user_id,
             )
     return result
@@ -588,16 +593,16 @@ class XPCog(commands.Cog):
                 logger.exception("[xp] Erreur inattendue lors du defer: %s", e)
             user_id = str(interaction.user.id)
             async with XP_LOCK:
-                data = XP_CACHE.get(user_id)
-                if not data:
-                    await interaction.followup.send(
-                        "Tu n'as pas encore de niveau... Commence à discuter !",
-                        ephemeral=True,
-                    )
-                    return
-                level = int(data.get("level", 0))
-                xp = int(data.get("xp", 0))
-                xp_next = (level + 1) ** 2 * 100
+                data = dict(XP_CACHE.get(user_id) or {})
+            if not data:
+                await interaction.followup.send(
+                    "Tu n'as pas encore de niveau... Commence à discuter !",
+                    ephemeral=True,
+                )
+                return
+            level = int(data.get("level", 0))
+            xp = int(data.get("xp", 0))
+            xp_next = (level + 1) ** 2 * 100
             try:
                 image = await generate_rank_card(interaction.user, level, xp, xp_next)
                 file = discord.File(fp=image, filename="rank.png")

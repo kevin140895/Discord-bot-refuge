@@ -11,6 +11,7 @@ from config import (
     ROLE_PARIS_SPORTIFS,
     ROLE_PC,
 )
+from utils.interactions import safe_respond
 
 
 class RoleView(discord.ui.View):
@@ -105,18 +106,21 @@ class RoleView(discord.ui.View):
     ) -> bool:
         guild = interaction.guild
         if not guild:
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Action impossible en message privé.", ephemeral=True
             )
             return False
         me = guild.me or guild.get_member(interaction.client.user.id)  # type: ignore[union-attr]
         if not me:
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Impossible de vérifier mes permissions.", ephemeral=True
             )
             return False
         if not me.guild_permissions.manage_roles:
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Je n'ai pas la permission **Gérer les rôles**.",
                 ephemeral=True,
             )
@@ -136,7 +140,8 @@ class RoleView(discord.ui.View):
         member = interaction.user
         role = guild.get_role(role_id)
         if not role:
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Rôle introuvable.", ephemeral=True
             )
             return
@@ -151,6 +156,8 @@ class RoleView(discord.ui.View):
         ]
         remove_list = [r for r in other_platform_roles if r and r in member.roles]
 
+        # Discord n'attend que 3 s, un changement de rôle peut durer plus.
+        await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             if remove_list:
                 await member.remove_roles(
@@ -160,7 +167,8 @@ class RoleView(discord.ui.View):
                 await member.add_roles(
                     role, reason="Ajout plateforme principale"
                 )
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "🔄 Ta plateforme principale est maintenant mise à jour.",
                 ephemeral=True,
             )
@@ -168,24 +176,28 @@ class RoleView(discord.ui.View):
             logging.warning(
                 "Permissions insuffisantes pour modifier la plateforme."
             )
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Permissions insuffisantes pour modifier tes rôles.",
                 ephemeral=True,
             )
         except discord.NotFound:
             logging.warning("Rôle ou membre introuvable.")
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Rôle ou membre introuvable.", ephemeral=True
             )
         except discord.HTTPException as e:
             logging.error("Erreur HTTP lors du changement de plateforme: %s", e)
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Erreur lors de la modification des rôles.",
                 ephemeral=True,
             )
         except Exception as e:  # pragma: no cover - cas inattendu
             logging.exception("Erreur inattendue changement de plateforme: %s", e)
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Impossible de modifier tes rôles.", ephemeral=True
             )
 
@@ -202,41 +214,50 @@ class RoleView(discord.ui.View):
         member = interaction.user
         role = guild.get_role(role_id)
         if not role:
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Rôle introuvable.", ephemeral=True
             )
             return
+        # Discord n'attend que 3 s, un changement de rôle peut durer plus.
+        await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             if role in member.roles:
                 await member.remove_roles(role, reason="Retrait badge")
-                await interaction.response.send_message(
+                await safe_respond(
+                    interaction,
                     "❌ Badge retiré", ephemeral=True
                 )
             else:
                 await member.add_roles(role, reason="Ajout badge")
-                await interaction.response.send_message(
+                await safe_respond(
+                    interaction,
                     "✅ Badge ajouté", ephemeral=True
                 )
         except discord.Forbidden:
             logging.warning("Permissions insuffisantes pour modifier un badge.")
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Permissions insuffisantes pour modifier tes rôles.",
                 ephemeral=True,
             )
         except discord.NotFound:
             logging.warning("Rôle ou membre introuvable pour un badge.")
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Rôle ou membre introuvable.", ephemeral=True
             )
         except discord.HTTPException as e:
             logging.error("Erreur HTTP lors du toggle badge: %s", e)
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Erreur lors de la modification des rôles.",
                 ephemeral=True,
             )
         except Exception as e:  # pragma: no cover - cas inattendu
             logging.exception("Erreur inattendue toggle badge: %s", e)
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Impossible de modifier tes rôles.", ephemeral=True
             )
 
@@ -260,35 +281,42 @@ class RoleView(discord.ui.View):
         roles = [guild.get_role(role_id) for role_id in role_ids]
         remove_list = [role for role in roles if role and role in member.roles]
 
+        # Discord n'attend que 3 s, un changement de rôle peut durer plus.
+        await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             if remove_list:
                 await member.remove_roles(
                     *remove_list, reason="Reset rôles profil"
                 )
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "🧹 Ton profil a été nettoyé, tous les badges sont retirés.",
                 ephemeral=True,
             )
         except discord.Forbidden:
             logging.warning("Permissions insuffisantes pour reset rôles.")
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Permissions insuffisantes pour modifier tes rôles.",
                 ephemeral=True,
             )
         except discord.NotFound:
             logging.warning("Rôle ou membre introuvable lors du reset.")
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Rôle ou membre introuvable.", ephemeral=True
             )
         except discord.HTTPException as e:
             logging.error("Erreur HTTP lors du reset rôles: %s", e)
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Erreur lors de la modification des rôles.",
                 ephemeral=True,
             )
         except Exception as e:  # pragma: no cover - cas inattendu
             logging.exception("Erreur inattendue reset rôles: %s", e)
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Impossible de modifier tes rôles.", ephemeral=True
             )
 
@@ -359,21 +387,26 @@ class PlayerTypeView(discord.ui.View):
         """Gère les rôles de plateformes (exclusifs)."""
         guild = interaction.guild
         if not guild:
-            return await interaction.response.send_message(
+            return await safe_respond(
+                interaction,
                 "❌ Action impossible en message privé.", ephemeral=True
             )
 
         role = guild.get_role(role_id)
         if not role:
-            return await interaction.response.send_message(
+            return await safe_respond(
+                interaction,
                 f"❌ Rôle introuvable ({label}).", ephemeral=True
             )
 
         member = interaction.user
+        # Discord n'attend que 3 s, un changement de rôle peut durer plus.
+        await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             # a) S'il a déjà cette plateforme -> NO-OP (aucun retrait)
             if role in member.roles:
-                return await interaction.response.send_message(
+                return await safe_respond(
+                    interaction,
                     f"✅ Tu es déjà sur **{label}** (aucun changement).",
                     ephemeral=True,
                 )
@@ -399,7 +432,8 @@ class PlayerTypeView(discord.ui.View):
                 if remove_list
                 else ""
             )
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 f"✅ Plateforme mise à jour : **{label}**{removed_txt}.\n"
                 f"🔔 *Le rôle Notifications est conservé.*",
                 ephemeral=True,
@@ -409,7 +443,8 @@ class PlayerTypeView(discord.ui.View):
             logging.warning(
                 f"Permissions insuffisantes pour définir la plateforme {label}"
             )
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Permissions insuffisantes pour modifier tes rôles.",
                 ephemeral=True,
             )
@@ -417,20 +452,23 @@ class PlayerTypeView(discord.ui.View):
             logging.warning(
                 f"Rôle ou membre introuvable lors de la définition de {label}"
             )
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Rôle ou membre introuvable.", ephemeral=True
             )
         except discord.HTTPException as e:
             logging.error(
                 f"Erreur HTTP lors de la définition de la plateforme {label}: {e}"
             )
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Erreur lors de la modification des rôles.",
                 ephemeral=True,
             )
         except Exception as e:  # pragma: no cover - cas inattendu
             logging.exception(f"Erreur inattendue set_platform {label}: {e}")
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Impossible de modifier tes rôles.", ephemeral=True
             )
 
@@ -440,33 +478,40 @@ class PlayerTypeView(discord.ui.View):
         """Ajoute ou retire le rôle donné (utilisé pour 🔔 Notifications)."""
         guild = interaction.guild
         if not guild:
-            return await interaction.response.send_message(
+            return await safe_respond(
+                interaction,
                 "❌ Action impossible en message privé.", ephemeral=True
             )
 
         role = guild.get_role(role_id)
         if not role:
-            return await interaction.response.send_message(
+            return await safe_respond(
+                interaction,
                 f"❌ Rôle introuvable ({label}).", ephemeral=True
             )
 
         member = interaction.user
+        # Discord n'attend que 3 s, un changement de rôle peut durer plus.
+        await interaction.response.defer(ephemeral=True, thinking=True)
         try:
             if role in member.roles:
                 await member.remove_roles(role, reason=f"Retrait rôle {label}")
-                await interaction.response.send_message(
+                await safe_respond(
+                    interaction,
                     f"🔕 Rôle **{label}** retiré.", ephemeral=True
                 )
             else:
                 await member.add_roles(role, reason=f"Ajout rôle {label}")
-                await interaction.response.send_message(
+                await safe_respond(
+                    interaction,
                     f"🔔 Rôle **{label}** ajouté.", ephemeral=True
                 )
         except discord.Forbidden:
             logging.warning(
                 f"Permissions insuffisantes pour modifier le rôle {label}"
             )
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Permissions insuffisantes pour modifier tes rôles.",
                 ephemeral=True,
             )
@@ -474,20 +519,23 @@ class PlayerTypeView(discord.ui.View):
             logging.warning(
                 f"Rôle ou membre introuvable lors de la modification de {label}"
             )
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Rôle ou membre introuvable.", ephemeral=True
             )
         except discord.HTTPException as e:
             logging.error(
                 f"Erreur HTTP lors de la modification du rôle {label}: {e}"
             )
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Erreur lors de la modification des rôles.",
                 ephemeral=True,
             )
         except Exception as e:  # pragma: no cover - cas inattendu
             logging.exception(f"Erreur inattendue toggle rôle {label}: {e}")
-            await interaction.response.send_message(
+            await safe_respond(
+                interaction,
                 "❌ Impossible de modifier tes rôles.", ephemeral=True
             )
 

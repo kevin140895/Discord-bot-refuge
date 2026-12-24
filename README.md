@@ -140,7 +140,7 @@ export DATA_DIR=/chemin/vers/mes/données
 
 `GAMES_DATA_DIR` utilise `${DATA_DIR}/games` par défaut dans le code ; si vous le définissez explicitement, gardez-le cohérent avec le volume persistant choisi.
 
-Assurez-vous que le dossier persistant existe et est accessible en lecture/écriture par le bot. Pour migrer un ancien déploiement utilisant `/data`, copiez vos fichiers vers `/app/data` ou définissez `DATA_DIR=/data`.
+Assurez-vous que le dossier persistant existe et est accessible en lecture/écriture par le bot. Pour migrer un ancien déploiement utilisant `/data`, copiez vos fichiers vers `/app/data`. `DATA_DIR=/data` ne convient que hors Railway : le conteneur refuse un volume Railway monté ailleurs que sous `/app/data`.
 
 Les salons vocaux temporaires sont listés dans `data/temp_vc_ids.json`. Ce fichier doit être conservé entre les redéploiements (volume monté ou dossier `DATA_DIR` persistant), sans quoi les salons existants seront supprimés lors du démarrage.
 

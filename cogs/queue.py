@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 import logging
+from pathlib import Path
 from typing import Dict, List, Optional
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
-from config import XP_VIEWER_ROLE_ID
+from config import DATA_DIR, XP_VIEWER_ROLE_ID
 from utils.interactions import safe_respond
+from utils.storage import load_json, save_json
 
 logger = logging.getLogger(__name__)
+
+QUEUES_FILE = Path(DATA_DIR) / "queues.json"
+# Discord refuse un menu de plus de 25 choix.
+MAX_SELECT_OPTIONS = 25
 
 
 @dataclass
@@ -99,7 +105,9 @@ class RemoveSelectedSelect(discord.ui.Select):
         guild = self.cog.bot.get_guild(queue.guild_id)
         options: List[discord.SelectOption] = []
         
-        for index, member_id in enumerate(queue.selected_ids, start=1):
+        for index, member_id in enumerate(
+            queue.selected_ids[:MAX_SELECT_OPTIONS], start=1
+        ):
             display = str(member_id)
             if guild:
                 m = guild.get_member(member_id)
@@ -127,29 +135,34 @@ class QueueView(discord.ui.View):
         self.cog = cog
         self.channel_id = channel_id
 
+        # Identifiants stables : les boutons publiés répondent après redémarrage.
         self.select_menu = QueueSelect(self.cog, self.channel_id)
 
         self.join_button = discord.ui.Button(
             label="➕ Rejoindre",
             style=discord.ButtonStyle.success,
+            custom_id=f"queue:{channel_id}:join",
         )
         self.join_button.callback = self._join
 
         self.leave_button = discord.ui.Button(
             label="➖ Quitter",
             style=discord.ButtonStyle.secondary,
+            custom_id=f"queue:{channel_id}:leave",
         )
         self.leave_button.callback = self._leave
 
         self.remove_selected_button = discord.ui.Button(
             label="❌ Retirer des sélectionnés",
             style=discord.ButtonStyle.secondary,
+            custom_id=f"queue:{channel_id}:remove",
         )
         self.remove_selected_button.callback = self._remove_selected
 
         self.close_button = discord.ui.Button(
             label="🔒 Clôturer",
             style=discord.ButtonStyle.danger,
+            custom_id=f"queue:{channel_id}:close",
         )
         self.close_button.callback = self._close
 
@@ -190,6 +203,7 @@ class QueueView(discord.ui.View):
 class QueueSelect(discord.ui.Select):
     def __init__(self, cog: "QueueCog", channel_id: int) -> None:
         super().__init__(
+            custom_id=f"queue:{channel_id}:validate",
             placeholder="Choisir un joueur à valider",
             min_values=1,
             max_values=1,
@@ -232,7 +246,9 @@ class QueueSelect(discord.ui.Select):
         # On tente d'afficher un nom lisible, sinon fallback sur l'ID.
         guild = self.cog.bot.get_guild(queue.guild_id)
         options: List[discord.SelectOption] = []
-        for index, member_id in enumerate(queue.member_ids, start=1):
+        for index, member_id in enumerate(
+            queue.member_ids[:MAX_SELECT_OPTIONS], start=1
+        ):
             display = str(member_id)
             if guild:
                 m = guild.get_member(member_id)
@@ -259,6 +275,35 @@ class QueueCog(commands.Cog):
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
         self.queues: Dict[int, QueueState] = {}
+
+    async def cog_load(self) -> None:
+        for key, raw in load_json(QUEUES_FILE, {}).items():
+            try:
+                channel_id = int(key)
+                self.queues[channel_id] = QueueState(
+                    **{**raw, "created_at": datetime.fromisoformat(raw["created_at"])}
+                )
+            except (KeyError, TypeError, ValueError):
+                logger.warning("File d'attente illisible ignorée: %s", key)
+                continue
+            self.bot.add_view(QueueView(self, channel_id))
+
+    async def _save_queues(self) -> None:
+        """Enregistre les files ouvertes ; une panne disque ne bloque pas la file."""
+        try:
+            await save_json(
+                QUEUES_FILE,
+                {
+                    str(channel_id): {
+                        **asdict(queue),
+                        "created_at": queue.created_at.isoformat(),
+                    }
+                    for channel_id, queue in self.queues.items()
+                    if not queue.is_closed
+                },
+            )
+        except OSError:
+            logger.exception("Enregistrement des files d'attente impossible")
 
     @app_commands.command(
         name="file",
@@ -304,6 +349,7 @@ class QueueCog(commands.Cog):
         view = QueueView(self, channel_id)
         view.update_options(queue)
         await interaction.response.send_message(embed=embed, view=view)
+        await self._save_queues()
 
     @app_commands.command(
         name="clotureliste",
@@ -339,6 +385,7 @@ class QueueCog(commands.Cog):
             return
 
         del self.queues[channel_id]
+        await self._save_queues()
 
         deleted = 0
         async for msg in channel.history(limit=50):
@@ -396,6 +443,7 @@ class QueueCog(commands.Cog):
         embed = self._build_embed(queue)
         view.update_options(queue)
         await self._edit_queue_message(interaction, embed, view)
+        await self._save_queues()
 
         await safe_respond(interaction, f"✅ Ajouté à la file (position {pos}).", ephemeral=True)
 
@@ -417,6 +465,7 @@ class QueueCog(commands.Cog):
         embed = self._build_embed(queue)
         view.update_options(queue)
         await self._edit_queue_message(interaction, embed, view)
+        await self._save_queues()
 
         await safe_respond(interaction, "➖ Retiré de la file.", ephemeral=True)
 
@@ -482,6 +531,7 @@ class QueueCog(commands.Cog):
 
         # Le retirer des sélectionnés
         queue.selected_ids.remove(member_id)
+        await self._save_queues()
 
         # Récupérer la vue et mettre à jour l'embed
         channel = interaction.channel
@@ -555,6 +605,7 @@ class QueueCog(commands.Cog):
             return
 
         queue.is_closed = True
+        await self._save_queues()
 
         # Edit du message principal (celui qui contient la view)
         channel = interaction.channel
@@ -617,6 +668,7 @@ class QueueCog(commands.Cog):
         if isinstance(view, QueueView):
             view.update_options(queue)
             await self._edit_queue_message(interaction, embed, view)
+        await self._save_queues()
 
         await safe_respond(interaction, f"✅ Joueur sélectionné : <@{member_id}>", ephemeral=True)
 

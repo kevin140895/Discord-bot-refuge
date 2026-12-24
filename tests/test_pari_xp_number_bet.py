@@ -78,7 +78,12 @@ async def test_number_bet_wins_only_when_draw_matches_selected_number(monkeypatc
 
     debit.assert_awaited_once_with(42, amount=-20, guild_id=123, source="pari_xp")
     credit.assert_awaited_once_with(
-        42, 200, guild_id=123, source="pari_xp", apply_personal_boost=False
+        42,
+        200,
+        guild_id=123,
+        source="pari_xp",
+        apply_personal_boost=False,
+        season_amount=180,
     )
     final_embed = result_message.edit.await_args.kwargs["embed"]
     description = final_embed.description or ""

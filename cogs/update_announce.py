@@ -22,6 +22,8 @@ from utils.persistence import (
 logger = logging.getLogger(__name__)
 
 
+# Limite de Discord pour la valeur d'un champ d'embed.
+MAX_FIELD_LENGTH = 1024
 VERSION_FILE = os.path.join(DATA_DIR, "version.json")
 
 MONTHS_FR = [
@@ -61,8 +63,25 @@ def _normalize_lines(raw: str) -> tuple[str, list[str]]:
     return description, normalized
 
 
-async def _bump_version(category: str | None) -> str:
-    """Lit, incrémente et enregistre la version."""
+def _split_field(name: str, lines: list[str]) -> list[tuple[str, str]]:
+    """Découpe une rubrique en champs de 1024 caractères au plus."""
+
+    chunks: list[str] = []
+    for line in lines:
+        for start in range(0, len(line), MAX_FIELD_LENGTH):
+            part = line[start : start + MAX_FIELD_LENGTH]
+            if chunks and len(chunks[-1]) + 1 + len(part) <= MAX_FIELD_LENGTH:
+                chunks[-1] += f"\n{part}"
+            else:
+                chunks.append(part)
+    return [
+        (name if index == 0 else f"{name} (suite)", chunk)
+        for index, chunk in enumerate(chunks)
+    ]
+
+
+def _next_version(category: str | None) -> str:
+    """Lit la version enregistrée et calcule la suivante."""
 
     ensure_dir(DATA_DIR)
     data = read_json_safe(VERSION_FILE)
@@ -76,9 +95,7 @@ async def _bump_version(category: str | None) -> str:
         patch = 0
     else:
         patch += 1
-    new_version = f"{major}.{minor}.{patch}"
-    await atomic_write_json_async(VERSION_FILE, {"current": new_version})
-    return new_version
+    return f"{major}.{minor}.{patch}"
 
 
 class UpdateModal(discord.ui.Modal):
@@ -153,7 +170,7 @@ class UpdateAnnounceCog(commands.Cog):
             )
             return
 
-        version = await _bump_version(categorie)
+        version = _next_version(categorie)
         now = datetime.now(ZoneInfo("Europe/Paris"))
         date_fr = _format_date_fr(now)
 
@@ -177,11 +194,8 @@ class UpdateAnnounceCog(commands.Cog):
         fields: list[tuple[str, str]] = []
         for name in ("Nouveautés", "Améliorations", "Correctifs"):
             if categories_map[name]:
-                fields.append((name, "\n".join(categories_map[name])))
-        if not fields:
-            fields.append(("Notes", "\n".join(categories_map["Notes"])) )
-        elif categories_map["Notes"]:
-            fields.append(("Notes", "\n".join(categories_map["Notes"])) )
+                fields.extend(_split_field(name, categories_map[name]))
+        fields.extend(_split_field("Notes", categories_map["Notes"]))
 
         cat = categorie or "info"
         color = {
@@ -255,6 +269,12 @@ class UpdateAnnounceCog(commands.Cog):
                 ephemeral=True,
             )
             return
+
+        # Seulement après l'envoi : un refus ne doit pas sauter une version.
+        try:
+            await atomic_write_json_async(VERSION_FILE, {"current": version})
+        except OSError:
+            logger.exception("Version %s publiée mais non enregistrée", version)
 
         link = msg.jump_url
         if fallback:

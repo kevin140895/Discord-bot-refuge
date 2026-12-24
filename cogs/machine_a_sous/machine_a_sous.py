@@ -388,13 +388,14 @@ class MachineASousView(discord.ui.LayoutView):
         cog: "MachineASousCog",
         uid: str,
     ) -> None:
+        # Avant de consommer un ticket : une interaction expirée échoue ici.
+        await interaction.response.defer(ephemeral=True)
         has_claimed = cog.store.has_claimed_today(uid, tz=PARIS_TZ)
 
         # Utilise d'abord un ticket disponible, même si l'utilisateur n'a pas
         # encore effectué son tirage quotidien. Cela permet d'utiliser un
         # ticket « en réserve » sans consommer l'essai journalier.
         if await consume_any_ticket(int(uid), cog.store, consume_free_ticket):
-            await interaction.response.defer(ephemeral=True)
             await self._single_spin(interaction, cog, free=True)
             return
 
@@ -410,13 +411,12 @@ class MachineASousView(discord.ui.LayoutView):
             )
             rest = int((tomorrow - now).total_seconds() // 60)
             h, m = divmod(rest, 60)
-            return await interaction.response.send_message(
+            return await interaction.followup.send(
                 f"🗓️ Tu as déjà joué **aujourd’hui**.\n"
                 f"⏳ Tu pourras rejouer dans **{h}h{m:02d}** (après minuit).",
                 ephemeral=True,
             )
 
-        await interaction.response.defer(ephemeral=True)
         await self._single_spin(interaction, cog)
 
 
@@ -576,7 +576,7 @@ class MachineASousCog(commands.Cog):
                 allowed = discord.AllowedMentions(roles=True)
                 description = (
                     "Place tes mises et laisse tourner la roue... qui sait où elle s’arrêtera ?\n\n"
-                    "💎 Super Jackpot → +1000 XP (ultra rare – 0,1% de chance !)\n"
+                    "💎 Super Jackpot → +1000 XP (ultra rare – 0,5% de chance !)\n"
                     "⚡ Double XP (1h) → booste tes gains pendant 1h chrono !\n"
                     "🎟️ Ticket gratuit → un tirage offert par la maison.\n"
                     "🤝 XP partagé → toi + un joueur aléatoire en vocal gagnez chacun +50 XP.\n\n"
@@ -690,14 +690,18 @@ class MachineASousCog(commands.Cog):
                     continue
                 if exp <= now:
                     guild = self.bot.get_guild(int(data.get("guild_id", 0)))
-                    if guild:
-                        member = guild.get_member(int(uid))
-                        role = guild.get_role(int(data.get("role_id", 0)))
-                        if member and role:
-                            try:
-                                await member.remove_roles(role, reason="Machine à sous rôle expiré")
-                            except Exception as e:
-                                logger.error("[MachineASous] maintenance_loop remove_roles erreur: %s", e)
+                    if not guild:
+                        continue  # serveur indisponible : nouvel essai plus tard
+                    member = guild.get_member(int(uid))
+                    role = guild.get_role(int(data.get("role_id", 0)))
+                    if member and role:
+                        try:
+                            await member.remove_roles(role, reason="Machine à sous rôle expiré")
+                        except discord.NotFound:
+                            pass  # membre parti ou rôle supprimé
+                        except Exception as e:
+                            logger.error("[MachineASous] maintenance_loop remove_roles erreur: %s", e)
+                            continue  # nouvel essai au prochain passage
                     self.store.clear_role_assignment(uid)
         except Exception as e:
             logger.error(f"[MachineASous] maintenance_loop roles erreur: {e}")
