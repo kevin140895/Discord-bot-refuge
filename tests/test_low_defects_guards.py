@@ -1,4 +1,4 @@
-"""Défauts bas de l'audit : casino, XP, Journal, file, rôles et commandes."""
+"""Défauts bas de l'audit : casino, XP, Journal, rôles et commandes."""
 
 from __future__ import annotations
 
@@ -19,7 +19,6 @@ import bot as bot_module
 import cogs.community_goals as goals_cog
 import cogs.game_events as game_cog
 import cogs.machine_a_sous.machine_a_sous as slot
-import cogs.queue as queue_cog
 import cogs.refuge_journal as journal_cog
 import cogs.temp_vc as temp_vc
 import cogs.update_announce as update_cog
@@ -343,65 +342,6 @@ def test_running_event_buttons_work_after_a_restart(monkeypatch):
 
     fake_bot.add_view.assert_called_once()
     assert fake_bot.add_view.call_args.kwargs["message_id"] == 77
-
-
-# ── File de joueurs ───────────────────────────────────────────
-
-
-def test_queue_menus_never_exceed_the_discord_limit():
-    cog = queue_cog.QueueCog(SimpleNamespace(get_guild=lambda _gid: None))
-    ids = list(range(1, 31))
-    queue = queue_cog.QueueState(1, "File", 1, member_ids=ids, selected_ids=ids)
-    cog.queues[77] = queue
-    menu = queue_cog.QueueSelect(cog, 77)
-
-    menu.update_options(queue)
-
-    assert len(menu.options) == 25
-    assert len(queue_cog.RemoveSelectedSelect(cog, 77).options) == 25
-
-
-@pytest.mark.asyncio
-async def test_queue_survives_a_restart_until_it_is_closed(monkeypatch, tmp_path):
-    path = tmp_path / "queues.json"
-    monkeypatch.setattr(queue_cog, "QUEUES_FILE", path, raising=False)
-
-    def make_cog():
-        return queue_cog.QueueCog(
-            SimpleNamespace(get_guild=lambda _gid: None, add_view=Mock(), user=None)
-        )
-
-    def click(user_id):
-        return _interaction(
-            user_id,
-            guild=SimpleNamespace(id=1),
-            channel=SimpleNamespace(),
-            channel_id=77,
-            message=None,
-        )
-
-    first = make_cog()
-    await first.cog_load()
-    await queue_cog.QueueCog.file.callback(first, click(1), "Soirée")
-    await first.handle_join(click(42), queue_cog.QueueView(first, 77))
-
-    second = make_cog()
-    await second.cog_load()
-
-    assert second.queues[77] == first.queues[77]
-    assert second.queues[77].member_ids == [42]
-    second.bot.add_view.assert_called_once()
-    view = second.bot.add_view.call_args.args[0]
-    assert view.is_persistent()
-
-    # Le bouton rattaché agit bien sur la file relue.
-    await view._leave(click(42))
-    assert second.queues[77].member_ids == []
-    await second.handle_close_confirm(click(1), 77, 9)
-
-    third = make_cog()
-    await third.cog_load()
-    assert third.queues == {}
 
 
 # ── Stockages ─────────────────────────────────────────────────
